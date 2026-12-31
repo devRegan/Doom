@@ -287,6 +287,20 @@ class DoomTests(unittest.TestCase):
             win._toggle_chat(True)
             self.assertTrue(win._chat_open)
             self.assertLess(win.reply_view.height(), 60)
+
+            # Simulate mouse-drag resize from top-right edge
+            win._resize_edge = "top-right"
+            win._resize_start_pos = win.pos()
+            win._resize_start_w = win._chat_width
+            win._resize_start_h = win.reply_view.height()
+            win._resize_start_geo = win.geometry()
+            from PySide6.QtCore import QPoint
+
+            win._apply_resize_drag(win.pos() + QPoint(40, -60))
+            self.assertGreater(win.chat_panel.width(), 308)
+            self.assertGreater(win.reply_view.height(), 60)
+            win._resize_edge = None
+
             win._clear_chat()
             self.assertIn("Chat cleared", win.reply_view.toPlainText())
         finally:

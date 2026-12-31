@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -95,6 +95,13 @@ class CompanionWindow(QWidget):
         self._walk_enabled = True
         self._walk_dir = 1
         self._chat_open = False
+        self._chat_width = 308
+        self._user_reply_height: int | None = None
+        self._resize_edge: str | None = None
+        self._resize_start_pos = QPoint()
+        self._resize_start_w = 308
+        self._resize_start_h = 28
+        self._resize_start_geo = self.geometry()
 
         self.setWindowTitle("Doom")
         self.setWindowFlags(
@@ -146,7 +153,9 @@ class CompanionWindow(QWidget):
 
         # Speech bubble + input panel
         self.chat_panel = QFrame(self)
-        self.chat_panel.setFixedWidth(308)
+        self.chat_panel.setFixedWidth(self._chat_width)
+        self.chat_panel.setMouseTracking(True)
+        self.chat_panel.installEventFilter(self)
         self.chat_panel.setStyleSheet(
             """
             QFrame {
@@ -165,6 +174,25 @@ class CompanionWindow(QWidget):
                 border: none;
                 color: #E2E8F0;
                 font-size: 13px;
+            }
+            QScrollBar:vertical {
+                background: transparent;
+                width: 6px;
+                margin: 2px 0px 2px 2px;
+            }
+            QScrollBar::handle:vertical {
+                background: #475569;
+                border-radius: 3px;
+                min-height: 24px;
+            }
+            QScrollBar::handle:vertical:hover {
+                background: #38BDF8;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+                height: 0px;
+            }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                background: transparent;
             }
             QLineEdit {
                 background-color: #1E293B;
@@ -297,6 +325,12 @@ class CompanionWindow(QWidget):
         y = geo.bottom() - self.height() - 12
         self.move(x, y)
 
+    def paintEvent(self, event) -> None:  # noqa: N802
+        """Clear the translucent backing store to avoid black-shadow artifacts when resizing."""
+        painter = QPainter(self)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        painter.fillRect(self.rect(), Qt.GlobalColor.transparent)
+
     def toggle_visibility(self) -> None:
         if self.isVisible():
             self.hide()
@@ -332,16 +366,114 @@ class CompanionWindow(QWidget):
         return cx, cy
 
     def _fit_reply_height(self) -> None:
-        """Resize the reply box to fit its text cleanly without leaving a huge empty box."""
+        """Resize the reply box to fit its text cleanly, respecting manual mouse resizing."""
         doc = self.reply_view.document()
-        width = max(260, self.chat_panel.width() - 22)
+        width = max(210, self._chat_width - 26)
         doc.setTextWidth(width)
-        h = int(doc.size().height()) + 6
-        self.reply_view.setFixedHeight(max(26, min(200, h)))
+        if self._user_reply_height is not None:
+            h = self._user_reply_height
+        else:
+            h = max(26, min(200, int(doc.size().height()) + 6))
+        self.reply_view.setFixedHeight(h)
         old_bottom = self.y() + self.height()
         self.adjustSize()
         nx, ny = self._clamp_to_screen(self.x(), old_bottom - self.height())
         self.move(nx, ny)
+
+    def _detect_resize_edge(self, local_pos: QPoint) -> str | None:
+        """Detect if the mouse is on a resizable border of chat_panel."""
+        m = 12
+        w = self.chat_panel.width()
+        left = local_pos.x() <= m
+        right = local_pos.x() >= w - m
+        top = local_pos.y() <= m
+        if top and left:
+            return "top-left"
+        if top and right:
+            return "top-right"
+        if top:
+            return "top"
+        if left:
+            return "left"
+        if right:
+            return "right"
+        return None
+
+    def _apply_resize_drag(self, global_pos: QPoint) -> None:
+        """Resize chat_panel 1:1 with the mouse cursor while keeping the opposite edge anchored."""
+        if not self._resize_edge:
+            return
+        dx = global_pos.x() - self._resize_start_pos.x()
+        dy = global_pos.y() - self._resize_start_pos.y()
+
+        new_w = self._resize_start_w
+        new_h = self._resize_start_h
+
+        if "left" in self._resize_edge:
+            new_w = self._resize_start_w - dx
+        elif "right" in self._resize_edge:
+            new_w = self._resize_start_w + dx
+
+        if "top" in self._resize_edge:
+            new_h = self._resize_start_h - dy
+
+        new_w = max(240, min(680, new_w))
+        new_h = max(28, min(460, new_h))
+        if new_w == self._chat_width and new_h == self._user_reply_height:
+            return
+
+        self._chat_width = new_w
+        self._user_reply_height = new_h
+
+        self.chat_panel.setFixedWidth(self._chat_width)
+        self.reply_view.setFixedHeight(self._user_reply_height)
+        if self.layout() is not None:
+            self.layout().activate()
+        sh = self.sizeHint()
+
+        dw = sh.width() - self._resize_start_geo.width()
+        nx = self._resize_start_geo.x() - (dw if "left" in self._resize_edge else 0)
+        ny = (self._resize_start_geo.y() + self._resize_start_geo.height()) - sh.height()
+        self.setGeometry(nx, ny, sh.width(), sh.height())
+        self.update()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if obj is self.chat_panel:
+            etype = event.type()
+            if etype == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                edge = self._detect_resize_edge(event.position().toPoint())
+                if edge:
+                    self._resize_edge = edge
+                    self._resize_start_pos = event.globalPosition().toPoint()
+                    self._resize_start_w = self._chat_width
+                    self._resize_start_h = self.reply_view.height()
+                    self._resize_start_geo = self.geometry()
+                    return True
+            elif etype == QEvent.Type.MouseMove:
+                if self._resize_edge and (event.buttons() & Qt.MouseButton.LeftButton):
+                    self._apply_resize_drag(event.globalPosition().toPoint())
+                    return True
+                edge = self._detect_resize_edge(event.position().toPoint())
+                cursor_map = {
+                    "top": Qt.CursorShape.SizeVerCursor,
+                    "left": Qt.CursorShape.SizeHorCursor,
+                    "right": Qt.CursorShape.SizeHorCursor,
+                    "top-left": Qt.CursorShape.SizeFDiagCursor,
+                    "top-right": Qt.CursorShape.SizeBDiagCursor,
+                }
+                if edge:
+                    self.chat_panel.setCursor(cursor_map[edge])
+                else:
+                    self.chat_panel.unsetCursor()
+            elif etype == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+                if self._resize_edge:
+                    self._resize_edge = None
+                    nx, ny = self._clamp_to_screen(self.x(), self.y())
+                    self.move(nx, ny)
+                    return True
+            elif etype == QEvent.Type.Leave and not self._resize_edge:
+                self.chat_panel.unsetCursor()
+        return super().eventFilter(obj, event)
 
     def _toggle_chat(self, force: bool | None = None) -> None:
         self._chat_open = (not self._chat_open) if force is None else force
