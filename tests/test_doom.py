@@ -53,6 +53,7 @@ from src.tools import build_default_registry
 from src.tools.app_tools import close_app, open_app, open_url
 from src.tools.desktop_tools import create_drawing
 from src.tools.file_tools import read_file_content, search_files, write_code_file, write_docx_file
+from src.tools.input_tools import click_screen, move_cursor, scroll_screen
 from src.tools.system_tools import get_current_time, get_system_info, run_terminal_command
 from src.ui.character_widget import VALID_STATES, CharacterWidget
 from src.ui.companion_window import CompanionWindow
@@ -83,6 +84,9 @@ class DoomTests(unittest.TestCase):
             "write_docx_file",
             "type_text",
             "press_shortcut",
+            "move_cursor",
+            "click_screen",
+            "scroll_screen",
             "set_volume",
             "media_control",
             "inspect_screen",
@@ -256,6 +260,23 @@ class DoomTests(unittest.TestCase):
     def test_app_tools_handle_empty_input(self) -> None:
         self.assertIn("empty", open_app("   ").lower())
         self.assertIn("empty", close_app("").lower())
+
+    def test_os_cursor_and_click_tools(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        with (
+            patch("src.tools.input_tools.shutil.which", return_value="/usr/bin/ydotool"),
+            patch("src.tools.input_tools.subprocess.run", return_value=SimpleNamespace(returncode=0, stderr="")) as run_mock,
+        ):
+            self.assertIn("Moved cursor to (100, 200)", move_cursor(100, 200))
+            self.assertIn("Clicked left button at (300, 400)", click_screen(300, 400))
+            # Verify click_screen sends full click 0xC0 (down+up), never 0x40 alone
+            last_cmd = run_mock.call_args[0][0]
+            self.assertEqual(last_cmd, ["ydotool", "click", "0xC0"])
+            self.assertIn("Double-clicked right button", click_screen(10, 20, button="right", double=True))
+            self.assertIn("Unsupported button", click_screen(10, 20, button="invalid"))
+            self.assertIn("Scrolled down by 5", scroll_screen(-5))
 
     def test_open_url_uses_system_default_browser_unless_specified(self) -> None:
         from unittest.mock import patch

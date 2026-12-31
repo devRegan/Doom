@@ -72,6 +72,93 @@ _KEYCODES: dict[str, int] = {
 }
 
 
+_CLICK_CODES: dict[str, str] = {
+    "left": "0xC0",
+    "right": "0xC1",
+    "middle": "0xC2",
+}
+
+
+def move_cursor(x: int, y: int) -> str:
+    """Move the OS mouse cursor to absolute screen coordinates (x, y) using ydotool."""
+    if not shutil.which("ydotool"):
+        return "ydotool is not installed."
+    px = max(0, int(x))
+    py = max(0, int(y))
+    try:
+        res = subprocess.run(
+            ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return f"ydotool mousemove failed: {res.stderr.strip()}"
+        return f"Moved cursor to ({px}, {py})."
+    except Exception as exc:
+        return f"Failed to move cursor: {exc}"
+
+
+def click_screen(x: int, y: int, button: str = "left", double: bool = False) -> str:
+    """Move the OS cursor to (x, y) and perform a full click (down+up) safely."""
+    if not shutil.which("ydotool"):
+        return "ydotool is not installed."
+    btn = button.strip().lower()
+    code = _CLICK_CODES.get(btn)
+    if not code:
+        return f"Unsupported button '{button}'. Use 'left', 'right', or 'middle'."
+
+    move_res = move_cursor(x, y)
+    if not move_res.startswith("Moved cursor"):
+        return move_res
+
+    cmd = ["ydotool", "click"]
+    if double:
+        cmd.extend(["-r", "2"])
+    cmd.append(code)
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return f"ydotool click failed: {res.stderr.strip()}"
+        kind = "Double-clicked" if double else "Clicked"
+        return f"{kind} {btn} button at ({max(0, int(x))}, {max(0, int(y))})."
+    except Exception as exc:
+        return f"Failed to click: {exc}"
+
+
+def scroll_screen(amount: int, x: int | None = None, y: int | None = None) -> str:
+    """Scroll the mouse wheel vertically (positive=up, negative=down), optionally at (x, y)."""
+    if not shutil.which("ydotool"):
+        return "ydotool is not installed."
+    if x is not None and y is not None:
+        move_res = move_cursor(x, y)
+        if not move_res.startswith("Moved cursor"):
+            return move_res
+
+    steps = max(-30, min(30, int(amount)))
+    try:
+        res = subprocess.run(
+            ["ydotool", "mousemove", "-w", "--", "0", str(steps)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return f"ydotool scroll failed: {res.stderr.strip()}"
+        direction = "up" if steps > 0 else "down"
+        return f"Scrolled {direction} by {abs(steps)}."
+    except Exception as exc:
+        return f"Failed to scroll: {exc}"
+
+
 def type_text(text: str) -> str:
     """Type text into the currently focused window using ydotool."""
     if not shutil.which("ydotool"):
@@ -150,5 +237,50 @@ def register_input_tools(registry: ToolRegistry) -> None:
             "required": ["shortcut"],
         },
         func=press_shortcut,
+        risk=RiskLevel.CONFIRM,
+    )
+    registry.register(
+        name="move_cursor",
+        description="Move the OS mouse cursor to absolute screen coordinates (x, y).",
+        parameters={
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer", "description": "Screen X coordinate"},
+                "y": {"type": "integer", "description": "Screen Y coordinate"},
+            },
+            "required": ["x", "y"],
+        },
+        func=move_cursor,
+        risk=RiskLevel.CONFIRM,
+    )
+    registry.register(
+        name="click_screen",
+        description="Move the OS cursor to (x, y) and perform a full mouse click (left/right/middle, single or double).",
+        parameters={
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer", "description": "Screen X coordinate"},
+                "y": {"type": "integer", "description": "Screen Y coordinate"},
+                "button": {"type": "string", "description": "'left' (default), 'right', or 'middle'"},
+                "double": {"type": "boolean", "description": "True for double-click (default false)"},
+            },
+            "required": ["x", "y"],
+        },
+        func=click_screen,
+        risk=RiskLevel.CONFIRM,
+    )
+    registry.register(
+        name="scroll_screen",
+        description="Scroll the mouse wheel up (positive) or down (negative), optionally moving to (x, y) first.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "amount": {"type": "integer", "description": "Wheel steps (+up, -down, e.g. 5 or -5)"},
+                "x": {"type": "integer", "description": "Optional screen X coordinate"},
+                "y": {"type": "integer", "description": "Optional screen Y coordinate"},
+            },
+            "required": ["amount"],
+        },
+        func=scroll_screen,
         risk=RiskLevel.CONFIRM,
     )

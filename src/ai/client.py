@@ -35,7 +35,8 @@ def build_system_prompt() -> str:
         "- Use `open_url`, `web_search`, `play_youtube`, and `open_tabs` with the system default browser (`browser=''`) unless the user specifically asks for another browser.\n"
         "- Use `set_volume` / `media_control` for system volume, mute, play/pause, next/previous track.\n"
         "- Use `get_clipboard` / `set_clipboard` to read or copy text to the clipboard.\n"
-        "- Use `inspect_screen` when the user asks about what is currently on their screen or an error they see.\n"
+        "- Use `inspect_screen` when the user asks about what is currently on their screen or to find UI coordinates.\n"
+        "- Use `move_cursor`, `click_screen`, `scroll_screen`, `type_text`, and `press_shortcut` when asked to directly interact with on-screen UI elements.\n"
         "- Use `create_drawing` whenever the user asks you to draw something (shapes, stars, hearts, diagrams, text on a canvas).\n"
         "- Use `fetch_webpage` to read web page contents or `web_search` to open a search in the browser.\n"
         "- Use `list_files`, `search_files`, `read_file_content`, `write_code_file`, and `write_docx_file` (for Word `.docx` files) for files and documents.\n"
@@ -179,10 +180,16 @@ class AIWorker(QThread):
 
             mime = "image/png"
             raw_bytes: bytes | None = None
+            caption = "Here is the captured screenshot of the user's screen:"
             img = QImage(str(img_path))
             if not img.isNull():
-                if img.width() > 1280:
+                orig_w, orig_h = img.width(), img.height()
+                if orig_w > 1280:
                     img = img.scaledToWidth(1280, Qt.TransformationMode.SmoothTransformation)
+                caption = (
+                    f"Here is the captured screenshot (actual screen size: {orig_w}x{orig_h}; "
+                    f"image is {img.width()}x{img.height()} — use 0..{orig_w} x 0..{orig_h} coordinates for click_screen/move_cursor):"
+                )
                 buf = QBuffer()
                 buf.open(QIODevice.OpenModeFlag.WriteOnly)
                 if img.save(buf, "JPEG", 82):
@@ -197,7 +204,7 @@ class AIWorker(QThread):
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": "Here is the captured screenshot of the user's screen:"},
+                        {"type": "text", "text": caption},
                         {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
                     ],
                 }

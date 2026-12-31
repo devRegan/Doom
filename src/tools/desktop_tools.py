@@ -85,7 +85,9 @@ def inspect_screen(active_window: bool = False) -> str:
         )
         if res.returncode != 0 or not out_path.is_file():
             return f"Failed to capture screen: {res.stderr.strip()}"
-        return f"Screenshot captured. [SCREENSHOT_PATH:{out_path}]"
+        img = QImage(str(out_path))
+        size_note = f" ({img.width()}x{img.height()})" if not img.isNull() else ""
+        return f"Screenshot captured{size_note}. [SCREENSHOT_PATH:{out_path}]"
     except Exception as exc:
         return f"Screen capture error: {exc}"
 
