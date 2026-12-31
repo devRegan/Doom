@@ -74,8 +74,11 @@ def strip_image_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def sanitize_history(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Ensure history has no transient screenshots or incomplete tool-call rounds."""
+    """Ensure history has no transient screenshots, incomplete tool-calls, or non-string content."""
     cleaned = strip_image_messages(messages)
+    for msg in cleaned:
+        if not isinstance(msg.get("content"), str):
+            msg["content"] = ""
     while cleaned and cleaned[0].get("role") == "tool":
         cleaned.pop(0)
     # If stopped or errored mid-tool-loop, drop trailing tool results & dangling assistant tool_calls.
@@ -247,7 +250,22 @@ class AIWorker(QThread):
                 msg = response.choices[0].message
                 tool_calls = msg.tool_calls or []
 
-                assistant_entry: dict[str, Any] = msg.model_dump(exclude_none=True)
+                assistant_entry: dict[str, Any] = {
+                    "role": "assistant",
+                    "content": msg.content if isinstance(msg.content, str) else "",
+                }
+                if tool_calls:
+                    assistant_entry["tool_calls"] = [
+                        {
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.function.name,
+                                "arguments": tc.function.arguments or "{}",
+                            },
+                        }
+                        for tc in tool_calls
+                    ]
                 self.history.append(assistant_entry)
 
                 if not tool_calls:

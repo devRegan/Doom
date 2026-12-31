@@ -202,10 +202,12 @@ class DoomTests(unittest.TestCase):
 
         complete = [
             {"role": "user", "content": "hi"},
-            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},
+            {"role": "assistant", "content": None, "tool_calls": [{"id": "c1"}]},
             {"role": "tool", "tool_call_id": "c1", "content": "ok"},
         ]
-        self.assertEqual(len(sanitize_history(complete)), 3)
+        sanitized = sanitize_history(complete)
+        self.assertEqual(len(sanitized), 3)
+        self.assertEqual(sanitized[1]["content"], "")
 
     def test_maybe_attach_screenshot_downscales_large_image(self) -> None:
         import tempfile
