@@ -6,6 +6,7 @@ import base64
 import datetime
 import json
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ def build_system_prompt() -> str:
         "- Use `run_terminal_command` for system tasks, checking installed packages, git, or running scripts.\n"
         "- Use `remember_fact` whenever the user tells you a preference (e.g. favorite browser, music, folder).\n"
         "- Use `save_note` / `search_notes` / `delete_note` and `search_chat_history` to store and recall user notes, tasks, and past conversations in the local database.\n"
+        "- Use `set_reminder` / `list_reminders` / `cancel_reminder` for timers and reminders.\n"
         "- Chain multiple tools when needed to complete a task end-to-end instead of stopping halfway.\n"
         "- Never run `ydotool` mouse/click commands or `pyautogui` in `run_terminal_command`.\n"
         "- If a task cannot be completed or a command fails twice, stop immediately and explain clearly to the user instead of retrying in a loop.\n"
@@ -105,6 +107,7 @@ class AIWorker(QThread):
 
     state_changed = Signal(str)
     status_update = Signal(str)
+    partial_reply = Signal(str)
     confirm_requested = Signal(str, str, str)
     finished_reply = Signal(str)
     error_occurred = Signal(str)
@@ -202,6 +205,88 @@ class AIWorker(QThread):
         except Exception:
             return []
 
+    def _stream_completion(
+        self,
+        client: OpenAI,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> tuple[str, list[dict[str, Any]]]:
+        """Run a streaming chat completion, returning (text_content, tool_calls_list)."""
+        stream = client.chat.completions.create(
+            model=self.settings.model,
+            messages=messages,
+            tools=tools if tools else None,
+            stream=True,
+        )
+        text_parts: list[str] = []
+        tc_entries: list[dict[str, Any]] = []
+        tc_by_key: dict[tuple[str, Any], dict[str, Any]] = {}
+        last_tc_entry: dict[str, Any] | None = None
+        last_emit = 0.0
+        streaming_talk = False
+
+        for chunk in stream:
+            if self._stop_flag:
+                break
+            if not getattr(chunk, "choices", None):
+                continue
+            delta = chunk.choices[0].delta
+            content_piece = getattr(delta, "content", None)
+            if isinstance(content_piece, str) and content_piece:
+                text_parts.append(content_piece)
+                if not streaming_talk:
+                    streaming_talk = True
+                    self.state_changed.emit("talking")
+                now = time.monotonic()
+                if now - last_emit >= 0.055:
+                    self.partial_reply.emit("".join(text_parts))
+                    last_emit = now
+
+            delta_tcs = getattr(delta, "tool_calls", None) or []
+            for tc in delta_tcs:
+                tc_idx = getattr(tc, "index", None)
+                tc_id = getattr(tc, "id", None)
+                if tc_idx is not None:
+                    key: tuple[str, Any] = ("idx", tc_idx)
+                    entry = tc_by_key.get(key)
+                elif tc_id:
+                    key = ("id", tc_id)
+                    entry = tc_by_key.get(key)
+                else:
+                    key = ("last", len(tc_entries))
+                    entry = last_tc_entry
+
+                if entry is None:
+                    entry = {
+                        "id": tc_id or f"call_{len(tc_entries)}",
+                        "type": "function",
+                        "function": {"name": "", "arguments": ""},
+                    }
+                    tc_entries.append(entry)
+                    tc_by_key[key] = entry
+                elif tc_id:
+                    entry["id"] = tc_id
+
+                last_tc_entry = entry
+
+                # Preserve provider extensions (e.g. Gemini thought_signature) when present
+                extra = getattr(tc, "extra_content", None)
+                if extra is None and hasattr(tc, "model_extra") and isinstance(tc.model_extra, dict):
+                    extra = tc.model_extra.get("extra_content")
+                if extra:
+                    entry["extra_content"] = extra
+
+                fn = getattr(tc, "function", None)
+                if fn is not None:
+                    if getattr(fn, "name", None):
+                        entry["function"]["name"] += fn.name
+                    if getattr(fn, "arguments", None):
+                        entry["function"]["arguments"] += fn.arguments
+
+        full_text = "".join(text_parts)
+        tool_calls = [e for e in tc_entries if e["function"]["name"]]
+        return full_text, tool_calls
+
     def run(self) -> None:
         if not self.settings.is_configured:
             self.state_changed.emit("error")
@@ -235,42 +320,31 @@ class AIWorker(QThread):
                     return
 
                 messages = [{"role": "system", "content": build_system_prompt()}, *self.history]
-                response = client.chat.completions.create(
-                    model=self.settings.model,
-                    messages=messages,
-                    tools=tools if tools else None,
-                )
+                text_content, tool_calls = self._stream_completion(client, messages, tools)
 
-                if not response.choices:
+                if self._stop_flag:
+                    self.history = sanitize_history(self.history)
+                    self.state_changed.emit("idle")
+                    self.finished_reply.emit("Stopped.")
+                    return
+
+                if not text_content and not tool_calls:
                     self.history = sanitize_history(self.history)
                     self.state_changed.emit("error")
                     self.error_occurred.emit("AI API returned an empty response.")
                     return
 
-                msg = response.choices[0].message
-                tool_calls = msg.tool_calls or []
-
                 assistant_entry: dict[str, Any] = {
                     "role": "assistant",
-                    "content": msg.content if isinstance(msg.content, str) else "",
+                    "content": text_content,
                 }
                 if tool_calls:
-                    assistant_entry["tool_calls"] = [
-                        {
-                            "id": tc.id,
-                            "type": "function",
-                            "function": {
-                                "name": tc.function.name,
-                                "arguments": tc.function.arguments or "{}",
-                            },
-                        }
-                        for tc in tool_calls
-                    ]
+                    assistant_entry["tool_calls"] = tool_calls
                 self.history.append(assistant_entry)
 
                 if not tool_calls:
                     self.history = sanitize_history(self.history)
-                    reply = (msg.content or "Done!").strip()
+                    reply = (text_content or "Done!").strip()
                     self.state_changed.emit("happy")
                     self.finished_reply.emit(reply)
                     return
@@ -283,9 +357,10 @@ class AIWorker(QThread):
                         self.finished_reply.emit("Stopped.")
                         return
 
-                    name = tc.function.name
+                    name = tc["function"]["name"]
+                    tc_id = tc["id"]
                     try:
-                        args = json.loads(tc.function.arguments or "{}")
+                        args = json.loads(tc["function"]["arguments"] or "{}")
                     except json.JSONDecodeError:
                         args = {}
 
@@ -342,7 +417,7 @@ class AIWorker(QThread):
                     self.history.append(
                         {
                             "role": "tool",
-                            "tool_call_id": tc.id,
+                            "tool_call_id": tc_id,
                             "content": result,
                         }
                     )

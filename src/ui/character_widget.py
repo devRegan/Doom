@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QElapsedTimer, Qt, QTimer, QPointF, QRectF, Signal
 from PySide6.QtGui import (
     QColor,
+    QFont,
     QLinearGradient,
     QMovie,
     QPainter,
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from src.config import ASSETS_DIR
 
-VALID_STATES = ("idle", "waving", "walking", "thinking", "talking", "happy", "error")
+VALID_STATES = ("idle", "waving", "walking", "thinking", "talking", "happy", "error", "sleeping")
 
 
 class CharacterWidget(QWidget):
@@ -37,10 +38,18 @@ class CharacterWidget(QWidget):
         super().__init__(parent)
         self.setFixedSize(128, 128)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setMouseTracking(True)
 
         self._state: str = "idle"
         self._facing: int = 1  # 1 = right, -1 = left
         self._facing_offset: float = 3.0
+        self._hover_amount: float = 0.0
+        self._hovered: bool = False
+        self._eye_target_x: float = 0.0
+        self._eye_target_y: float = 0.0
+        self._eye_look_x: float = 0.0
+        self._eye_look_y: float = 0.0
+        self._zzz_timer: float = 0.0
         self._tick: float = 0.0
         self._blink_timer: float = 0.0
         self._is_blinking: bool = False
@@ -97,11 +106,29 @@ class CharacterWidget(QWidget):
         super().showEvent(event)
         self._frame_clock.restart()
         if not self._anim_timer.isActive():
-            self._anim_timer.start(40 if self._state == "idle" else 33)
+            self._anim_timer.start(40 if self._state in ("idle", "sleeping") else 33)
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._anim_timer.stop()
         super().hideEvent(event)
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self._hovered = True
+        if self._state == "sleeping":
+            self.set_state("idle")
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._hovered = False
+        self._eye_target_x = 0.0
+        self._eye_target_y = 0.0
+        super().leaveEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        pos = event.position()
+        self._eye_target_x = max(-2.2, min(2.2, (pos.x() - 64.0) / 22.0))
+        self._eye_target_y = max(-1.8, min(1.8, (pos.y() - 64.0) / 22.0))
+        super().mouseMoveEvent(event)
 
     def set_state(self, state: str) -> None:
         """Change the character animation state."""
@@ -113,7 +140,7 @@ class CharacterWidget(QWidget):
         self._tick = 0.0
         self._pop_energy = 1.0
         if self.isVisible():
-            self._anim_timer.setInterval(40 if state == "idle" else 33)
+            self._anim_timer.setInterval(40 if state in ("idle", "sleeping") else 33)
 
         # Spawn celebratory or error particles on state entry
         if state == "happy":
@@ -160,9 +187,30 @@ class CharacterWidget(QWidget):
         dt = max(0.008, min(0.05, elapsed_ms / 1000.0)) if elapsed_ms > 0 else 0.033
         self._tick += dt
 
-        # Smoothly ease face direction when turning left/right
+        # Smoothly ease face direction, hover glow, and eye cursor tracking
         target_offset = self._facing * 3.0
         self._facing_offset += (target_offset - self._facing_offset) * min(1.0, dt * 14.0)
+        hover_target = 1.0 if self._hovered else 0.0
+        self._hover_amount += (hover_target - self._hover_amount) * min(1.0, dt * 10.0)
+        self._eye_look_x += (self._eye_target_x - self._eye_look_x) * min(1.0, dt * 12.0)
+        self._eye_look_y += (self._eye_target_y - self._eye_look_y) * min(1.0, dt * 12.0)
+
+        # Sleep Zzz particles
+        if self._state == "sleeping":
+            self._zzz_timer += dt
+            if self._zzz_timer > 1.1:
+                self._zzz_timer = 0.0
+                self._particles.append(
+                    {
+                        "x": 86.0,
+                        "y": 40.0,
+                        "vx": 0.35,
+                        "vy": -0.75,
+                        "life": 1.0,
+                        "color": "#93C5FD",
+                        "text": "Z",
+                    }
+                )
 
         # Natural blinking every 3-5 seconds
         self._blink_timer += dt
@@ -237,6 +285,10 @@ class CharacterWidget(QWidget):
         elif self._state == "error":
             cx += math.sin(t * 28.0) * 3.5
             bob = 2.0
+        elif self._state == "sleeping":
+            bob = math.sin(t * 1.4) * 1.8 + 2.0
+            tilt = math.sin(t * 1.4) * 2.0
+            scale_y = 1.0 + math.sin(t * 1.4) * 0.02
 
         # Aura color by state
         aura_colors = {
@@ -247,13 +299,17 @@ class CharacterWidget(QWidget):
             "talking": QColor(52, 211, 153, 95),
             "happy": QColor(250, 204, 21, 105),
             "error": QColor(248, 113, 113, 105),
+            "sleeping": QColor(59, 130, 246, 45),
         }
-        aura = QRadialGradient(cx, cy + bob, 48)
-        aura.setColorAt(0.0, aura_colors.get(self._state, QColor(99, 102, 241, 70)))
+        base_aura = QColor(aura_colors.get(self._state, QColor(99, 102, 241, 70)))
+        if self._hover_amount > 0.01:
+            base_aura.setAlpha(min(180, int(base_aura.alpha() + self._hover_amount * 45)))
+        aura = QRadialGradient(cx, cy + bob, 48 + self._hover_amount * 5.0)
+        aura.setColorAt(0.0, base_aura)
         aura.setColorAt(1.0, QColor(0, 0, 0, 0))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(aura))
-        painter.drawEllipse(QPointF(cx, cy + bob), 48, 48)
+        painter.drawEllipse(QPointF(cx, cy + bob), 48 + self._hover_amount * 5.0, 48 + self._hover_amount * 5.0)
 
         # Ground shadow
         shadow_w = 28 - abs(bob) * 0.6
@@ -264,8 +320,14 @@ class CharacterWidget(QWidget):
         for p in self._particles:
             c = QColor(p["color"])
             c.setAlphaF(max(0.0, min(1.0, p["life"])))
-            painter.setBrush(c)
-            painter.drawEllipse(QPointF(p["x"], p["y"]), 3.5 * p["life"] + 1.0, 3.5 * p["life"] + 1.0)
+            if "text" in p:
+                painter.setPen(c)
+                painter.setFont(QFont("Sans Serif", int(9 + (1.0 - p["life"]) * 4), QFont.Weight.Bold))
+                painter.drawText(QPointF(p["x"], p["y"]), p["text"])
+                painter.setPen(Qt.PenStyle.NoPen)
+            else:
+                painter.setBrush(c)
+                painter.drawEllipse(QPointF(p["x"], p["y"]), 3.5 * p["life"] + 1.0, 3.5 * p["life"] + 1.0)
 
         painter.save()
         painter.translate(cx, cy + bob)
@@ -342,16 +404,16 @@ class CharacterWidget(QWidget):
             for ex in (left_x, right_x):
                 painter.drawLine(QPointF(ex - 4, eye_y - 4), QPointF(ex + 4, eye_y + 4))
                 painter.drawLine(QPointF(ex + 4, eye_y - 4), QPointF(ex - 4, eye_y + 4))
-        elif self._is_blinking:
-            painter.setPen(QPen(QColor("#38BDF8"), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawLine(QPointF(left_x - 4, eye_y), QPointF(left_x + 4, eye_y))
-            painter.drawLine(QPointF(right_x - 4, eye_y), QPointF(right_x + 4, eye_y))
+        elif self._state == "sleeping" or self._is_blinking:
+            painter.setPen(QPen(QColor("#38BDF8" if self._is_blinking else "#7DD3FC"), 2.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawLine(QPointF(left_x - 4, eye_y + 1), QPointF(left_x + 4, eye_y + 1))
+            painter.drawLine(QPointF(right_x - 4, eye_y + 1), QPointF(right_x + 4, eye_y + 1))
         else:
             eye_color = QColor("#C084FC") if self._state == "thinking" else QColor("#38BDF8")
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(eye_color)
-            look_x = math.sin(t * 0.9) * 1.1 if self._state == "idle" else 0.0
-            look_y = -2.0 if self._state == "thinking" else 0.0
+            look_x = self._eye_look_x if self._hovered else (math.sin(t * 0.9) * 1.1 if self._state == "idle" else 0.0)
+            look_y = self._eye_look_y if self._hovered else (-2.0 if self._state == "thinking" else 0.0)
             painter.drawEllipse(QPointF(left_x + look_x, eye_y + look_y), 4.2, 5.2)
             painter.drawEllipse(QPointF(right_x + look_x, eye_y + look_y), 4.2, 5.2)
             # Eye shine
@@ -424,6 +486,9 @@ class CharacterWidget(QWidget):
         elif self._state == "error":
             lx, ly = -40.0, -6.0 + math.sin(t * 24.0) * 3.0
             rx, ry = 40.0, -6.0 - math.sin(t * 24.0) * 3.0
+        elif self._state == "sleeping":
+            lx, ly = -33.0, 14.0 + math.sin(t * 1.4) * 1.0
+            rx, ry = 33.0, 14.0 + math.sin(t * 1.4) * 1.0
 
         painter.setPen(arm_pen)
         painter.drawLine(QPointF(-29, 2), QPointF(lx, ly))

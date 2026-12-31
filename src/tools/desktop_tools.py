@@ -69,14 +69,16 @@ def set_clipboard(text: str) -> str:
     return f"Copied {len(text)} characters to clipboard."
 
 
-def inspect_screen() -> str:
-    """Capture a silent screenshot of the desktop so the AI can see what is on screen."""
+def inspect_screen(active_window: bool = False) -> str:
+    """Capture a silent screenshot of the desktop or active window so the AI can see it."""
     if not shutil.which("spectacle"):
         return "spectacle is not installed."
     out_path = (LOGS_DIR / "last_screen.png").resolve()
+    cmd = ["spectacle", "-a" if active_window else "-f", "-b", "-n", "-o", str(out_path)]
     try:
         res = subprocess.run(
-            ["spectacle", "-b", "-n", "-o", str(out_path)],
+            cmd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=10,
@@ -216,8 +218,17 @@ def create_drawing(
 def register_desktop_tools(registry: ToolRegistry) -> None:
     registry.register(
         name="inspect_screen",
-        description="Capture a screenshot of the user's current screen to see open windows, errors, or content.",
-        parameters={"type": "object", "properties": {}, "required": []},
+        description="Capture a screenshot of the user's screen or active window to see open apps, errors, or content.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "active_window": {
+                    "type": "boolean",
+                    "description": "If true, capture only the currently focused window for sharper text (default false)",
+                },
+            },
+            "required": [],
+        },
         func=inspect_screen,
         risk=RiskLevel.SAFE,
     )

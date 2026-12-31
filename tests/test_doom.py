@@ -22,21 +22,30 @@ from src.ai.client import (
     trim_history,
 )
 from src.ai.database import (
+    db_add_reminder,
     db_append_chat,
+    db_cancel_reminder,
     db_clear_chat,
+    db_get_pref,
+    db_list_reminders,
     db_load_memories,
     db_load_recent_chat,
+    db_pop_due_reminders,
     db_search_chat,
+    db_set_pref,
     init_db,
 )
 from src.ai.memory import (
+    cancel_reminder,
     delete_note,
     forget_fact,
+    list_reminders,
     recall_memories,
     remember_fact,
     save_note,
     search_chat_history,
     search_notes,
+    set_reminder,
 )
 from src.ai.tools_registry import RiskLevel
 from src.config import PROJECT_ROOT, Settings, load_settings
@@ -47,6 +56,7 @@ from src.tools.file_tools import read_file_content, search_files, write_code_fil
 from src.tools.system_tools import get_current_time, get_system_info, run_terminal_command
 from src.ui.character_widget import VALID_STATES, CharacterWidget
 from src.ui.companion_window import CompanionWindow
+from src.ui.memory_dialog import MemoryDialog
 
 
 class DoomTests(unittest.TestCase):
@@ -87,6 +97,9 @@ class DoomTests(unittest.TestCase):
             "search_notes",
             "delete_note",
             "search_chat_history",
+            "set_reminder",
+            "list_reminders",
+            "cancel_reminder",
         ]
         for name in expected:
             self.assertIsNotNone(reg.get(name), f"Missing tool: {name}")
@@ -149,12 +162,30 @@ class DoomTests(unittest.TestCase):
             self.assertEqual(db_load_recent_chat(db_path=db_file), [])
             self.assertEqual(db_load_memories(db_path=db_file), {})
 
+            # UI preferences and reminders
+            db_set_pref("chat_width", "420", db_path=db_file)
+            self.assertEqual(db_get_pref("chat_width", db_path=db_file), "420")
+            rid = db_add_reminder("Stand up", "2000-01-01T00:00:00+00:00", db_path=db_file)
+            self.assertEqual(len(db_list_reminders(db_path=db_file)), 1)
+            due = db_pop_due_reminders("2026-01-01T00:00:00+00:00", db_path=db_file)
+            self.assertEqual(len(due), 1)
+            self.assertEqual(due[0]["id"], rid)
+            self.assertEqual(db_list_reminders(db_path=db_file), [])
+            rid2 = db_add_reminder("Drink water", "2099-01-01T00:00:00+00:00", db_path=db_file)
+            self.assertTrue(db_cancel_reminder(rid2, db_path=db_file))
+
         res = save_note("_test_note", "buy milk", "errands")
         self.assertIn("Saved note #", res)
         note_id = int(res.split("#")[1].split(":")[0])
         self.assertIn("buy milk", search_notes("_test_note"))
         self.assertIn("Deleted note", delete_note(note_id))
         self.assertIn("Please provide", search_chat_history(""))
+
+        rem_res = set_reminder(10, "_test_reminder")
+        self.assertIn("Reminder #", rem_res)
+        rem_id = int(rem_res.split("#")[1].split(" ")[0])
+        self.assertIn("_test_reminder", list_reminders())
+        self.assertIn("Cancelled reminder", cancel_reminder(rem_id))
 
     def test_search_files_finds_main(self) -> None:
         res = search_files(".", "*.py", "CompanionWindow")
@@ -276,38 +307,150 @@ class DoomTests(unittest.TestCase):
         widget.set_state("nonexistent")
         self.assertEqual(widget.state, "idle")
 
-    def test_companion_window_ui_branding_and_chat(self) -> None:
+    def test_stream_completion_accumulates_text_and_tool_calls(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        chunks = [
+            SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Hello ", tool_calls=None))]),
+            SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Doom!", tool_calls=None))]),
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(
+                            content=None,
+                            tool_calls=[
+                                SimpleNamespace(
+                                    index=0,
+                                    id="tc_1",
+                                    function=SimpleNamespace(name="get_current", arguments='{"a":'),
+                                )
+                            ],
+                        )
+                    )
+                ]
+            ),
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(
+                            content=None,
+                            tool_calls=[
+                                SimpleNamespace(
+                                    index=0,
+                                    id=None,
+                                    function=SimpleNamespace(name="_time", arguments="1}"),
+                                )
+                            ],
+                        )
+                    )
+                ]
+            ),
+        ]
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.return_value = iter(chunks)
+
         settings = Settings(api_key="test", base_url="http://localhost", model="test", allowed_dirs=[PROJECT_ROOT])
-        win = CompanionWindow(settings, build_default_registry())
+        worker = AIWorker(settings, build_default_registry(), [], "hi")
+        text, tcs = worker._stream_completion(mock_client, [], [])
+        self.assertEqual(text, "Hello Doom!")
+        self.assertEqual(len(tcs), 1)
+        self.assertEqual(tcs[0]["function"]["name"], "get_current_time")
+        self.assertEqual(tcs[0]["function"]["arguments"], '{"a":1}')
+
+        # Gemini-style chunks where index=None and each parallel tool call has a distinct id
+        gemini_chunks = [
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(
+                            content=None,
+                            tool_calls=[
+                                SimpleNamespace(
+                                    index=None,
+                                    id="call_1",
+                                    extra_content={"google": {"thought_signature": "sig1"}},
+                                    function=SimpleNamespace(name="open_app", arguments='{"app_name":"firefox"}'),
+                                ),
+                                SimpleNamespace(
+                                    index=None,
+                                    id="call_2",
+                                    extra_content={"google": {"thought_signature": "sig2"}},
+                                    function=SimpleNamespace(name="open_url", arguments='{"url":"https://example.com"}'),
+                                ),
+                            ],
+                        )
+                    )
+                ]
+            )
+        ]
+        mock_client.chat.completions.create.return_value = iter(gemini_chunks)
+        _, g_tcs = worker._stream_completion(mock_client, [], [])
+        self.assertEqual(len(g_tcs), 2)
+        self.assertEqual(g_tcs[0]["function"]["name"], "open_app")
+        self.assertEqual(g_tcs[1]["function"]["name"], "open_url")
+        self.assertEqual(g_tcs[0]["extra_content"]["google"]["thought_signature"], "sig1")
+
+    def test_companion_window_ui_branding_and_chat(self) -> None:
+        from unittest.mock import patch
+
+        settings = Settings(api_key="test", base_url="http://localhost", model="test", allowed_dirs=[PROJECT_ROOT])
+        with (
+            patch("src.ui.companion_window.db_get_pref", return_value=""),
+            patch("src.ui.companion_window.db_set_pref"),
+            patch("src.ui.companion_window.db_load_recent_chat", return_value=[]),
+            patch("src.ui.companion_window.db_clear_chat"),
+            patch("src.ui.companion_window.db_pop_due_reminders", return_value=[]),
+        ):
+            win = CompanionWindow(settings, build_default_registry())
+            try:
+                self.assertEqual(win.windowTitle(), "Doom")
+                self.assertEqual(win.tray.toolTip(), "Doom")
+                self.assertFalse(win._walk_step_timer.isActive())
+                self.assertIn("sleeping", VALID_STATES)
+                cx, cy = win._clamp_to_screen(-5000, -5000)
+                self.assertGreaterEqual(cx, 0)
+                self.assertGreaterEqual(cy, 0)
+                win._toggle_chat(True)
+                self.assertTrue(win._chat_open)
+                self.assertLess(win.reply_view.height(), 60)
+
+                win._on_partial_reply("Streaming response...")
+                self.assertEqual(win.reply_view.toPlainText(), "Streaming response...")
+
+                win.set_safe_mode(True)
+                self.assertTrue(win._safe_mode)
+                win.set_safe_mode(False)
+                self.assertFalse(win._safe_mode)
+
+                # Simulate mouse-drag resize from top-right edge
+                win._resize_edge = "top-right"
+                win._resize_start_pos = win.pos()
+                win._resize_start_w = win._chat_width
+                win._resize_start_h = win.reply_view.height()
+                win._resize_start_geo = win.geometry()
+                from PySide6.QtCore import QPoint
+
+                win._apply_resize_drag(win.pos() + QPoint(40, -60))
+                self.assertGreater(win.chat_panel.width(), 316)
+                self.assertGreater(win.reply_view.height(), 60)
+                win._resize_edge = None
+
+                win._clear_chat()
+                self.assertIn("Chat cleared", win.reply_view.toPlainText())
+            finally:
+                win._quit_app()
+                win.close()
+
+    def test_memory_dialog_has_three_tabs(self) -> None:
+        dlg = MemoryDialog()
         try:
-            self.assertEqual(win.windowTitle(), "Doom")
-            self.assertEqual(win.tray.toolTip(), "Doom")
-            self.assertFalse(win._walk_step_timer.isActive())
-            cx, cy = win._clamp_to_screen(-5000, -5000)
-            self.assertGreaterEqual(cx, 0)
-            self.assertGreaterEqual(cy, 0)
-            win._toggle_chat(True)
-            self.assertTrue(win._chat_open)
-            self.assertLess(win.reply_view.height(), 60)
-
-            # Simulate mouse-drag resize from top-right edge
-            win._resize_edge = "top-right"
-            win._resize_start_pos = win.pos()
-            win._resize_start_w = win._chat_width
-            win._resize_start_h = win.reply_view.height()
-            win._resize_start_geo = win.geometry()
-            from PySide6.QtCore import QPoint
-
-            win._apply_resize_drag(win.pos() + QPoint(40, -60))
-            self.assertGreater(win.chat_panel.width(), 308)
-            self.assertGreater(win.reply_view.height(), 60)
-            win._resize_edge = None
-
-            win._clear_chat()
-            self.assertIn("Chat cleared", win.reply_view.toPlainText())
+            self.assertEqual(dlg.tabs.count(), 3)
+            self.assertEqual(dlg.tabs.tabText(0), "Memories")
+            self.assertEqual(dlg.tabs.tabText(1), "Notes")
+            self.assertEqual(dlg.tabs.tabText(2), "Reminders")
         finally:
-            win._quit_app()
-            win.close()
+            dlg.close()
 
     def test_character_widget_paints_all_states(self) -> None:
         widget = CharacterWidget()

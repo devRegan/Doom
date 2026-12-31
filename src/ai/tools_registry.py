@@ -6,6 +6,7 @@ import json
 import logging
 from dataclasses import dataclass
 from enum import Enum
+from logging.handlers import RotatingFileHandler
 from typing import Any, Callable
 
 from src.config import LOGS_DIR
@@ -30,7 +31,12 @@ def _setup_action_logger() -> logging.Logger:
     logger = logging.getLogger("doom.actions")
     if not logger.handlers:
         logger.setLevel(logging.INFO)
-        fh = logging.FileHandler(LOGS_DIR / "actions.log", encoding="utf-8")
+        fh = RotatingFileHandler(
+            LOGS_DIR / "actions.log",
+            maxBytes=512 * 1024,
+            backupCount=3,
+            encoding="utf-8",
+        )
         fmt = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
         fh.setFormatter(fmt)
         logger.addHandler(fh)

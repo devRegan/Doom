@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import datetime
+
 from src.ai.database import (
+    db_add_reminder,
+    db_cancel_reminder,
     db_delete_memory,
     db_delete_note,
+    db_list_reminders,
     db_load_memories,
     db_save_memories,
     db_save_note,
@@ -91,6 +96,40 @@ def search_chat_history(query: str) -> str:
     if not rows:
         return "No matching past messages found."
     return "\n".join(f"{r['role']}: {r['content']}" for r in rows)
+
+
+def set_reminder(minutes: float, message: str) -> str:
+    """Schedule a local reminder that notifies the user after N minutes."""
+    clean_msg = message.strip()
+    if not clean_msg:
+        return "Reminder message cannot be empty."
+    mins = max(0.05, min(10080.0, float(minutes)))
+    due_utc = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=mins)
+    due_local = due_utc.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    rid = db_add_reminder(clean_msg, due_utc.isoformat())
+    return f"Reminder #{rid} set for {due_local}: '{clean_msg}'."
+
+
+def list_reminders() -> str:
+    """List all upcoming active reminders."""
+    rows = db_list_reminders(include_fired=False)
+    if not rows:
+        return "No upcoming reminders."
+    lines = []
+    for r in rows:
+        try:
+            dt = datetime.datetime.fromisoformat(r["due_at"]).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            dt = r["due_at"]
+        lines.append(f"#{r['id']} [{dt}] {r['message']}")
+    return "\n".join(lines)
+
+
+def cancel_reminder(reminder_id: int) -> str:
+    """Cancel an active reminder by its ID."""
+    if not db_cancel_reminder(int(reminder_id)):
+        return f"No reminder found with ID #{reminder_id}."
+    return f"Cancelled reminder #{reminder_id}."
 
 
 def format_memories_for_prompt() -> str:
@@ -196,5 +235,39 @@ def register_memory_tools(registry: ToolRegistry) -> None:
             "required": ["query"],
         },
         func=search_chat_history,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="set_reminder",
+        description="Schedule a desktop reminder/timer for N minutes from now.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "minutes": {"type": "number", "description": "Minutes until the reminder fires (e.g. 5 or 0.5)"},
+                "message": {"type": "string", "description": "Reminder message to display"},
+            },
+            "required": ["minutes", "message"],
+        },
+        func=set_reminder,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="list_reminders",
+        description="List all pending reminders stored in the local database.",
+        parameters={"type": "object", "properties": {}, "required": []},
+        func=list_reminders,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="cancel_reminder",
+        description="Cancel a scheduled reminder by its ID.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "reminder_id": {"type": "integer", "description": "Reminder ID to cancel"},
+            },
+            "required": ["reminder_id"],
+        },
+        func=cancel_reminder,
         risk=RiskLevel.SAFE,
     )

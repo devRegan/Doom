@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import random
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
+from dataclasses import replace
+
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -21,7 +23,14 @@ from PySide6.QtWidgets import (
 )
 
 from src.ai.client import AIWorker
-from src.ai.database import db_append_chat, db_clear_chat, db_load_recent_chat
+from src.ai.database import (
+    db_append_chat,
+    db_clear_chat,
+    db_get_pref,
+    db_load_recent_chat,
+    db_pop_due_reminders,
+    db_set_pref,
+)
 from src.ai.tools_registry import ToolRegistry
 from src.config import Settings
 from src.tools.desktop_tools import init_clipboard_bridge
@@ -86,22 +95,26 @@ class CompanionWindow(QWidget):
         super().__init__()
         self.settings = settings
         self.registry = registry
-        self.history: list[dict] = db_load_recent_chat(limit=16)
+        self.history: list[dict] = self._load_clean_history()
         self.worker: AIWorker | None = None
+        self._pending_user_text: str = ""
 
         self._dragging = False
         self._drag_moved = False
         self._drag_offset = QPoint()
-        self._walk_enabled = True
+        self._walk_enabled = db_get_pref("walk_enabled", "1") == "1"
+        self._safe_mode = db_get_pref("safe_mode", "0" if settings.auto_approve else "1") == "1"
         self._walk_dir = 1
         self._chat_open = False
-        self._chat_width = 308
-        self._user_reply_height: int | None = None
+        self._chat_width = max(240, min(680, int(db_get_pref("chat_width", "316") or 316)))
+        saved_h = db_get_pref("reply_height", "")
+        self._user_reply_height: int | None = int(saved_h) if saved_h.isdigit() else None
         self._resize_edge: str | None = None
         self._resize_start_pos = QPoint()
-        self._resize_start_w = 308
+        self._resize_start_w = self._chat_width
         self._resize_start_h = 28
         self._resize_start_geo = self.geometry()
+        self._fade_anim: QPropertyAnimation | None = None
 
         self.setWindowTitle("Doom")
         self.setWindowFlags(
@@ -115,7 +128,16 @@ class CompanionWindow(QWidget):
 
         self._build_ui()
         self._build_tray()
-        self._position_bottom_right()
+        self._restore_or_position()
+
+        # Smooth fade-in on startup
+        self.setWindowOpacity(0.0)
+        self._fade_anim = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade_anim.setDuration(240)
+        self._fade_anim.setStartValue(0.0)
+        self._fade_anim.setEndValue(1.0)
+        self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fade_anim.start()
 
         # Autonomous walking timer (only active while actually walking)
         self._walk_step_timer = QTimer(self)
@@ -137,11 +159,17 @@ class CompanionWindow(QWidget):
         self._bubble_autohide_timer.setSingleShot(True)
         self._bubble_autohide_timer.timeout.connect(self._auto_hide_greeting_bubble)
 
-        # Check in when left idle for a while (45 seconds)
+        # Check due reminders every 5 seconds
+        self._reminder_timer = QTimer(self)
+        self._reminder_timer.setInterval(5000)
+        self._reminder_timer.timeout.connect(self._check_reminders)
+        self._reminder_timer.start()
+
+        # Sleep / idle check-in timer (90 seconds)
         self._inactivity_timer = QTimer(self)
         self._inactivity_timer.setSingleShot(True)
         self._inactivity_timer.timeout.connect(self._on_long_idle)
-        self._inactivity_timer.start(45000)
+        self._inactivity_timer.start(90000)
 
         # Wave and say hi shortly after launch
         QTimer.singleShot(700, self._greet_on_startup)
@@ -158,10 +186,19 @@ class CompanionWindow(QWidget):
         self.chat_panel.installEventFilter(self)
         self.chat_panel.setStyleSheet(
             """
-            QFrame {
-                background-color: rgba(15, 23, 42, 238);
+            QFrame#chatPanel {
+                background-color: qlineargradient(
+                    x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(19, 30, 52, 244),
+                    stop:1 rgba(11, 18, 34, 244)
+                );
                 border: 1px solid #334155;
-                border-radius: 14px;
+                border-radius: 16px;
+            }
+            QFrame#resizePill {
+                background-color: #334155;
+                border: none;
+                border-radius: 2px;
             }
             QLabel {
                 border: none;
@@ -174,6 +211,7 @@ class CompanionWindow(QWidget):
                 border: none;
                 color: #E2E8F0;
                 font-size: 13px;
+                selection-background-color: #2563EB;
             }
             QScrollBar:vertical {
                 background: transparent;
@@ -195,38 +233,35 @@ class CompanionWindow(QWidget):
                 background: transparent;
             }
             QLineEdit {
-                background-color: #1E293B;
+                background-color: rgba(30, 41, 59, 220);
                 color: #F8FAFC;
                 border: 1px solid #334155;
-                border-radius: 8px;
-                padding: 5px 9px;
+                border-radius: 9px;
+                padding: 6px 10px;
                 font-size: 12px;
             }
             QLineEdit:focus {
                 border: 1px solid #38BDF8;
+                background-color: #1E293B;
             }
             QPushButton {
-                background-color: #2563EB;
+                background-color: qlineargradient(
+                    x1:0, y1:0, x2:0, y2:1,
+                    stop:0 #3B82F6,
+                    stop:1 #2563EB
+                );
                 color: white;
                 border: none;
-                border-radius: 8px;
-                padding: 5px 11px;
+                border-radius: 9px;
+                padding: 6px 13px;
                 font-size: 12px;
                 font-weight: 600;
             }
             QPushButton:hover {
                 background-color: #1D4ED8;
             }
-            QPushButton#miniBtn {
-                background-color: #1E293B;
-                color: #94A3B8;
-                padding: 2px 7px;
-                font-size: 11px;
-                border-radius: 6px;
-            }
-            QPushButton#miniBtn:hover {
-                background-color: #334155;
-                color: #F8FAFC;
+            QPushButton:pressed {
+                background-color: #1E40AF;
             }
             QPushButton#stopBtn {
                 background-color: #DC2626;
@@ -236,15 +271,25 @@ class CompanionWindow(QWidget):
             }
             """
         )
+        self.chat_panel.setObjectName("chatPanel")
 
         panel_layout = QVBoxLayout(self.chat_panel)
-        panel_layout.setContentsMargins(10, 8, 10, 8)
+        panel_layout.setContentsMargins(11, 6, 11, 10)
         panel_layout.setSpacing(6)
+
+        resize_pill = QFrame()
+        resize_pill.setObjectName("resizePill")
+        resize_pill.setFixedSize(36, 4)
+        panel_layout.addWidget(resize_pill, alignment=Qt.AlignmentFlag.AlignCenter)
 
         self.reply_view = QTextBrowser()
         self.reply_view.setOpenExternalLinks(True)
         self.reply_view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.reply_view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.reply_view.document().setDefaultStyleSheet(
+            "a { color: #38BDF8; } code { background-color: #1E293B; color: #93C5FD; padding: 1px 4px; }"
+            " pre { background-color: #0B1120; padding: 6px; border-radius: 6px; }"
+        )
         self.reply_view.setPlainText("Hi! Click me or type a prompt below.")
         self.reply_view.setFixedHeight(28)
         panel_layout.addWidget(self.reply_view)
@@ -296,9 +341,15 @@ class CompanionWindow(QWidget):
 
         walk_action = QAction("Toggle Walking", self)
         walk_action.setCheckable(True)
-        walk_action.setChecked(True)
+        walk_action.setChecked(self._walk_enabled)
         walk_action.triggered.connect(self.set_walk_enabled)
         menu.addAction(walk_action)
+
+        safe_action = QAction("Safe Mode (Confirm Actions)", self)
+        safe_action.setCheckable(True)
+        safe_action.setChecked(self._safe_mode)
+        safe_action.triggered.connect(self.set_safe_mode)
+        menu.addAction(safe_action)
 
         menu.addSeparator()
         quit_action = QAction("Quit", self)
@@ -316,6 +367,24 @@ class CompanionWindow(QWidget):
         ):
             self.toggle_visibility()
 
+    @staticmethod
+    def _load_clean_history() -> list[dict]:
+        """Load recent chat history without trailing unanswered user prompts from failed runs."""
+        msgs = db_load_recent_chat(limit=16)
+        while msgs and msgs[-1].get("role") == "user":
+            msgs.pop()
+        return msgs
+
+    def _restore_or_position(self) -> None:
+        """Restore saved window position if valid on screen, else dock at bottom-right."""
+        sx = db_get_pref("pos_x", "")
+        sy = db_get_pref("pos_y", "")
+        if sx.lstrip("-").isdigit() and sy.lstrip("-").isdigit():
+            cx, cy = self._clamp_to_screen(int(sx), int(sy))
+            self.move(cx, cy)
+        else:
+            self._position_bottom_right()
+
     def _position_bottom_right(self) -> None:
         screen = QApplication.primaryScreen()
         if not screen:
@@ -324,6 +393,15 @@ class CompanionWindow(QWidget):
         x = geo.right() - self.width() - 32
         y = geo.bottom() - self.height() - 12
         self.move(x, y)
+
+    def _save_ui_prefs(self) -> None:
+        db_set_pref("pos_x", str(self.x()))
+        db_set_pref("pos_y", str(self.y()))
+        db_set_pref("chat_width", str(self._chat_width))
+        if self._user_reply_height is not None:
+            db_set_pref("reply_height", str(self._user_reply_height))
+        db_set_pref("walk_enabled", "1" if self._walk_enabled else "0")
+        db_set_pref("safe_mode", "1" if self._safe_mode else "0")
 
     def paintEvent(self, event) -> None:  # noqa: N802
         """Clear the translucent backing store to avoid black-shadow artifacts when resizing."""
@@ -350,10 +428,15 @@ class CompanionWindow(QWidget):
 
     def set_walk_enabled(self, enabled: bool) -> None:
         self._walk_enabled = enabled
+        db_set_pref("walk_enabled", "1" if enabled else "0")
         if not enabled:
             self._walk_step_timer.stop()
             if self.character.state == "walking":
                 self.character.set_state("idle")
+
+    def set_safe_mode(self, enabled: bool) -> None:
+        self._safe_mode = enabled
+        db_set_pref("safe_mode", "1" if enabled else "0")
 
     def _clamp_to_screen(self, x: int, y: int) -> tuple[int, int]:
         """Keep the window comfortably inside the primary screen's available geometry."""
@@ -470,6 +553,7 @@ class CompanionWindow(QWidget):
                     self._resize_edge = None
                     nx, ny = self._clamp_to_screen(self.x(), self.y())
                     self.move(nx, ny)
+                    self._save_ui_prefs()
                     return True
             elif etype == QEvent.Type.Leave and not self._resize_edge:
                 self.chat_panel.unsetCursor()
@@ -570,15 +654,18 @@ class CompanionWindow(QWidget):
     def _greet_on_startup(self) -> None:
         self._show_temporary_bubble("Hi! 👋 I'm Doom, here whenever you need me.", state="waving", duration_ms=5500)
 
+    def _check_reminders(self) -> None:
+        due = db_pop_due_reminders()
+        for r in due:
+            msg = f"Reminder: {r['message']}"
+            send_notification("Doom Reminder", r["message"])
+            self._show_temporary_bubble(msg, state="happy", duration_ms=9000)
+
     def _on_long_idle(self) -> None:
-        if self.worker is None and not self._dragging and self.isVisible():
-            prompts = [
-                "Hey! 👋 Need any work done? I can open apps, run commands, or write code!",
-                "I'm ready whenever you are! Want me to open something or check anything?",
-                "Still here! Click me if you'd like help with anything on your PC.",
-            ]
-            self._show_temporary_bubble(random.choice(prompts), state="waving", duration_ms=7000)
-        self._inactivity_timer.start(60000)
+        if self.worker is None and not self._dragging and self.isVisible() and not self._chat_open:
+            if self.character.state == "idle":
+                self.character.set_state("sleeping")
+        self._inactivity_timer.start(90000)
 
     # --- Mouse dragging & context menu ---
 
@@ -615,6 +702,7 @@ class CompanionWindow(QWidget):
             if self._drag_moved:
                 nx, ny = self._clamp_to_screen(self.x(), self.y())
                 self.move(nx, ny)
+                self._save_ui_prefs()
             if was_click and self.character.geometry().contains(event.position().toPoint()):
                 self._toggle_chat()
             event.accept()
@@ -635,7 +723,10 @@ class CompanionWindow(QWidget):
         walk_act = menu.addAction("Disable Walking" if self._walk_enabled else "Enable Walking")
         walk_act.triggered.connect(lambda: self.set_walk_enabled(not self._walk_enabled))
 
-        mem_act = menu.addAction("Memory...")
+        safe_act = menu.addAction("Disable Safe Mode" if self._safe_mode else "Enable Safe Mode")
+        safe_act.triggered.connect(lambda: self.set_safe_mode(not self._safe_mode))
+
+        mem_act = menu.addAction("Memory & Notes...")
         mem_act.triggered.connect(self._open_memory_dialog)
 
         hide_act = menu.addAction("Hide to Tray")
@@ -648,10 +739,12 @@ class CompanionWindow(QWidget):
 
     def _quit_app(self) -> None:
         """Stop timers/workers cleanly and exit the application."""
+        self._save_ui_prefs()
         self._walk_step_timer.stop()
         self._behavior_timer.stop()
         self._idle_reset_timer.stop()
         self._bubble_autohide_timer.stop()
+        self._reminder_timer.stop()
         self._inactivity_timer.stop()
         self.character.stop_animation()
         if self.worker is not None:
@@ -671,16 +764,18 @@ class CompanionWindow(QWidget):
         self.prompt_input.setEnabled(False)
         self.send_btn.hide()
         self.stop_btn.show()
-        db_append_chat("user", text)
+        self._pending_user_text = text
         self.reply_view.setPlainText("Thinking...")
         self._fit_reply_height()
         self._idle_reset_timer.stop()
         self._bubble_autohide_timer.stop()
-        self._inactivity_timer.start(60000)
+        self._inactivity_timer.start(90000)
 
-        self.worker = AIWorker(self.settings, self.registry, self.history, text, self)
+        active_settings = replace(self.settings, auto_approve=not self._safe_mode)
+        self.worker = AIWorker(active_settings, self.registry, self.history, text, self)
         self.worker.state_changed.connect(self.character.set_state)
         self.worker.status_update.connect(self._on_status_update)
+        self.worker.partial_reply.connect(self._on_partial_reply)
         self.worker.confirm_requested.connect(self._on_confirm_requested)
         self.worker.finished_reply.connect(self._on_finished_reply)
         self.worker.error_occurred.connect(self._on_error)
@@ -689,6 +784,15 @@ class CompanionWindow(QWidget):
     def _on_status_update(self, status: str) -> None:
         self.reply_view.setPlainText(status)
         if self._chat_open:
+            self._fit_reply_height()
+
+    def _on_partial_reply(self, partial: str) -> None:
+        if not partial:
+            return
+        self.reply_view.setPlainText(partial)
+        sb = self.reply_view.verticalScrollBar()
+        sb.setValue(sb.maximum())
+        if self._chat_open and self._user_reply_height is None:
             self._fit_reply_height()
 
     def _stop_worker(self) -> None:
@@ -712,6 +816,9 @@ class CompanionWindow(QWidget):
         self.prompt_input.setFocus()
 
     def _on_finished_reply(self, reply: str) -> None:
+        if self._pending_user_text:
+            db_append_chat("user", self._pending_user_text)
+            self._pending_user_text = ""
         db_append_chat("assistant", reply)
         self.reply_view.setMarkdown(reply)
         self._cleanup_worker()
@@ -721,6 +828,7 @@ class CompanionWindow(QWidget):
             send_notification("Doom", reply[:160])
 
     def _on_error(self, message: str) -> None:
+        self._pending_user_text = ""
         self.reply_view.setPlainText(f"Error: {message}")
         self._cleanup_worker()
         self._fit_reply_height()

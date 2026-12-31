@@ -63,6 +63,19 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 content TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS ui_prefs (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS reminders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                message TEXT NOT NULL,
+                due_at TEXT NOT NULL,
+                fired INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
             """
         )
 
@@ -205,3 +218,70 @@ def db_search_chat(query: str, limit: int = 12, db_path: Path = DB_PATH) -> list
 def db_clear_chat(db_path: Path = DB_PATH) -> None:
     with _connect(db_path) as conn:
         conn.execute("DELETE FROM chat_history")
+
+
+# --- UI Preferences ---
+
+
+def db_get_pref(key: str, default: str = "", db_path: Path = DB_PATH) -> str:
+    with _connect(db_path) as conn:
+        row = conn.execute("SELECT value FROM ui_prefs WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else default
+
+
+def db_set_pref(key: str, value: str, db_path: Path = DB_PATH) -> None:
+    with _connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO ui_prefs (key, value)
+            VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (key, str(value)),
+        )
+
+
+# --- Reminders ---
+
+
+def db_add_reminder(message: str, due_at_iso: str, db_path: Path = DB_PATH) -> int:
+    now = _utc_now()
+    with _connect(db_path) as conn:
+        cur = conn.execute(
+            "INSERT INTO reminders (message, due_at, fired, created_at) VALUES (?, ?, 0, ?)",
+            (message.strip(), due_at_iso, now),
+        )
+        return int(cur.lastrowid)
+
+
+def db_list_reminders(include_fired: bool = False, db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+    with _connect(db_path) as conn:
+        if include_fired:
+            rows = conn.execute(
+                "SELECT id, message, due_at, fired FROM reminders ORDER BY due_at ASC"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, message, due_at, fired FROM reminders WHERE fired = 0 ORDER BY due_at ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def db_pop_due_reminders(now_iso: str | None = None, db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+    cutoff = now_iso or _utc_now()
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT id, message, due_at FROM reminders WHERE fired = 0 AND due_at <= ? ORDER BY due_at ASC",
+            (cutoff,),
+        ).fetchall()
+        due = [dict(r) for r in rows]
+        if due:
+            ids = [(r["id"],) for r in due]
+            conn.executemany("UPDATE reminders SET fired = 1 WHERE id = ?", ids)
+        return due
+
+
+def db_cancel_reminder(reminder_id: int, db_path: Path = DB_PATH) -> bool:
+    with _connect(db_path) as conn:
+        cur = conn.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
+        return cur.rowcount > 0
