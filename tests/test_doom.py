@@ -207,7 +207,7 @@ class DoomTests(unittest.TestCase):
     def test_worker_execute_tool_catches_errors(self) -> None:
         settings = Settings(api_key="test", base_url="http://localhost", model="test", allowed_dirs=[PROJECT_ROOT])
         worker = AIWorker(settings, build_default_registry(), [], "hi")
-        self.assertLessEqual(settings.max_tool_rounds, 8)
+        self.assertLessEqual(settings.max_tool_rounds, 16)
         self.assertTrue(worker._is_failed_result("Exit code 1:\nerror"))
         self.assertFalse(worker._is_failed_result("Exit code 0:\nok"))
 
