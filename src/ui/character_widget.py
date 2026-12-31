@@ -55,7 +55,7 @@ class CharacterWidget(QWidget):
 
         self._anim_timer = QTimer(self)
         self._anim_timer.timeout.connect(self._on_tick)
-        self._anim_timer.start(16)  # ~60 FPS
+        self._anim_timer.start(80)  # 12.5 FPS when idle to keep XWayland/compositor light
 
     def _load_asset_gifs(self) -> None:
         if not ASSETS_DIR.exists():
@@ -74,6 +74,21 @@ class CharacterWidget(QWidget):
     def set_facing(self, direction: int) -> None:
         self._facing = 1 if direction >= 0 else -1
 
+    def stop_animation(self) -> None:
+        """Stop animation timer and any active GIFs."""
+        self._anim_timer.stop()
+        for m in self._movies.values():
+            m.stop()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if not self._anim_timer.isActive():
+            self._anim_timer.start(80 if self._state == "idle" else 40)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._anim_timer.stop()
+        super().hideEvent(event)
+
     def set_state(self, state: str) -> None:
         """Change the character animation state."""
         if state not in VALID_STATES:
@@ -82,6 +97,8 @@ class CharacterWidget(QWidget):
             return
         self._state = state
         self._tick = 0.0
+        if self.isVisible():
+            self._anim_timer.setInterval(80 if state == "idle" else 40)
 
         # Spawn celebratory or error particles on state entry
         if state == "happy":
@@ -122,10 +139,13 @@ class CharacterWidget(QWidget):
         self.update()
 
     def _on_tick(self) -> None:
-        self._tick += 0.016
+        if not self.isVisible():
+            return
+        dt = self._anim_timer.interval() / 1000.0
+        self._tick += dt
 
         # Natural blinking every 3-5 seconds
-        self._blink_timer += 0.016
+        self._blink_timer += dt
         if not self._is_blinking and self._blink_timer > 3.2:
             self._is_blinking = True
             self._blink_timer = 0.0
@@ -135,10 +155,11 @@ class CharacterWidget(QWidget):
 
         # Update particles
         alive = []
+        decay = 0.025 * (dt / 0.016)
         for p in self._particles:
             p["x"] += p["vx"]
             p["y"] += p["vy"]
-            p["life"] -= 0.025
+            p["life"] -= decay
             if p["life"] > 0:
                 alive.append(p)
         self._particles = alive

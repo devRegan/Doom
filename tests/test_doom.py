@@ -130,15 +130,15 @@ class DoomTests(unittest.TestCase):
         win = CompanionWindow(settings, build_default_registry())
         try:
             self.assertEqual(win.windowTitle(), "Doom")
-            self.assertEqual(win.status_badge.text(), "Doom • Ready")
             self.assertEqual(win.tray.toolTip(), "Doom")
-            self.assertEqual(win.quit_btn.text(), "Quit")
+            self.assertFalse(win._walk_step_timer.isActive())
             win._toggle_chat(True)
             self.assertTrue(win._chat_open)
+            self.assertLess(win.reply_view.height(), 60)
             win._clear_chat()
-            self.assertEqual(win.status_badge.text(), "Doom • Ready")
+            self.assertIn("Chat cleared", win.reply_view.toPlainText())
         finally:
-            win.tray.hide()
+            win._quit_app()
             win.close()
 
 
