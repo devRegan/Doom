@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import shutil
 import subprocess
 import time
@@ -94,6 +95,66 @@ def _screen_size() -> tuple[int, int]:
     return 1920, 1080
 
 
+def _ydotool_has_abs() -> bool:
+    """Return True if ydotoold virtual device advertises EV_ABS (started with -T)."""
+    try:
+        text = Path("/proc/bus/input/devices").read_text(encoding="utf-8", errors="ignore")
+        in_ydotool = False
+        for line in text.splitlines():
+            if line.startswith("N: ") and "ydotoold" in line.lower():
+                in_ydotool = True
+            elif in_ydotool and line.startswith("B: ABS="):
+                return True
+            elif in_ydotool and not line.strip():
+                in_ydotool = False
+    except Exception:
+        pass
+    return False
+
+
+def _move_pixels(px: int, py: int) -> tuple[bool, str]:
+    """Move OS cursor to pixel (px, py) using absolute EV_ABS if available, else relative homing."""
+    if _ydotool_has_abs():
+        res = subprocess.run(
+            ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return res.returncode == 0, res.stderr.strip()
+
+    # Fallback for relative-only ydotoold: home to top-left (0, 0), then step smoothly to (px, py)
+    # so KDE pointer acceleration doesn't overshoot a single large jump.
+    subprocess.run(
+        ["ydotool", "mousemove", "--", "-4000", "-4000"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    time.sleep(0.02)
+
+    chunks = max(1, min(30, max(abs(px), abs(py)) // 60))
+    prev_x = 0
+    prev_y = 0
+    for i in range(1, chunks + 1):
+        tx = int(px * (i / chunks))
+        ty = int(py * (i / chunks))
+        res = subprocess.run(
+            ["ydotool", "mousemove", "--", str(tx - prev_x), str(ty - prev_y)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return False, res.stderr.strip()
+        prev_x, prev_y = tx, ty
+        time.sleep(0.008)
+    return True, ""
+
+
 def move_cursor(x: int, y: int) -> str:
     """Move the OS mouse cursor using normalized 0..1000 screen coordinates."""
     if not shutil.which("ydotool"):
@@ -104,15 +165,9 @@ def move_cursor(x: int, y: int) -> str:
     px = int(nx / 1000.0 * sw)
     py = int(ny / 1000.0 * sh)
     try:
-        res = subprocess.run(
-            ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if res.returncode != 0:
-            return f"ydotool mousemove failed: {res.stderr.strip()}"
+        ok, err = _move_pixels(px, py)
+        if not ok:
+            return f"ydotool mousemove failed: {err}"
         return f"Moved cursor to ({nx}, {ny}) -> ({px}px, {py}px)."
     except Exception as exc:
         return f"Failed to move cursor: {exc}"
@@ -161,16 +216,21 @@ def scroll_screen(amount: int, x: int | None = None, y: int | None = None) -> st
             return move_res
 
     steps = max(-30, min(30, int(amount)))
+    if steps == 0:
+        return "Scrolled 0."
+    unit = 1 if steps > 0 else -1
     try:
-        res = subprocess.run(
-            ["ydotool", "mousemove", "-w", "--", "0", str(steps)],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if res.returncode != 0:
-            return f"ydotool scroll failed: {res.stderr.strip()}"
+        for _ in range(abs(steps)):
+            res = subprocess.run(
+                ["ydotool", "mousemove", "-w", "--", "0", str(unit)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if res.returncode != 0:
+                return f"ydotool scroll failed: {res.stderr.strip()}"
+            time.sleep(0.035)
         direction = "up" if steps > 0 else "down"
         return f"Scrolled {direction} by {abs(steps)}."
     except Exception as exc:
@@ -203,22 +263,31 @@ def drag_screen(start_x: int, start_y: int, end_x: int, end_y: int) -> str:
         if res_down.returncode != 0:
             return f"ydotool mouse down failed: {res_down.stderr.strip()}"
         down_ok = True
-        time.sleep(0.06)
+        time.sleep(0.12)
 
-        steps = 10
+        has_abs = _ydotool_has_abs()
+        steps = 20
+        prev_px = int((sx / 1000.0) * sw)
+        prev_py = int((sy / 1000.0) * sh)
         for i in range(1, steps + 1):
             t = i / steps
             px = int(((sx + (ex - sx) * t) / 1000.0) * sw)
             py = int(((sy + (ey - sy) * t) / 1000.0) * sh)
+            if has_abs:
+                cmd = ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)]
+            else:
+                cmd = ["ydotool", "mousemove", "--", str(px - prev_px), str(py - prev_py)]
             subprocess.run(
-                ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)],
+                cmd,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=3,
             )
-            time.sleep(0.015)
+            prev_px, prev_py = px, py
+            time.sleep(0.018)
 
+        time.sleep(0.06)
         return f"Dragged from ({sx}, {sy}) to ({ex}, {ey})."
     except Exception as exc:
         return f"Failed to drag: {exc}"
