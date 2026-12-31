@@ -1,0 +1,1 @@
+"""Doom desktop assistant package."""
