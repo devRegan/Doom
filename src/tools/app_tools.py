@@ -31,6 +31,8 @@ _APP_ALIASES = {
 def open_app(app_name: str) -> str:
     """Launch a desktop application by name."""
     raw = app_name.strip().lower()
+    if not raw:
+        return "Application name cannot be empty."
     normalized = raw.replace("-", " ").replace("_", " ")
     candidates = _APP_ALIASES.get(raw) or _APP_ALIASES.get(normalized) or [raw]
     for exe in candidates:
@@ -48,15 +50,18 @@ def open_app(app_name: str) -> str:
 def close_app(app_name: str) -> str:
     """Close a running application gracefully by process name."""
     raw = app_name.strip().lower()
+    if not raw:
+        return "Application name cannot be empty."
     normalized = raw.replace("-", " ").replace("_", " ")
-    target = (_APP_ALIASES.get(raw) or _APP_ALIASES.get(normalized) or [raw])[0]
-    try:
-        res = subprocess.run(["pkill", "-TERM", "-x", target], capture_output=True, text=True)
-        if res.returncode == 0:
-            return f"Sent close signal to {target}."
-        return f"No running process named '{target}' found."
-    except Exception as exc:
-        return f"Failed to close '{target}': {exc}"
+    candidates = _APP_ALIASES.get(raw) or _APP_ALIASES.get(normalized) or [raw]
+    for target in candidates:
+        try:
+            res = subprocess.run(["pkill", "-TERM", "-x", target], capture_output=True, text=True, timeout=5)
+            if res.returncode == 0:
+                return f"Sent close signal to {target}."
+        except Exception as exc:
+            return f"Failed to close '{target}': {exc}"
+    return f"No running process named '{candidates[0]}' found."
 
 
 def open_url(url: str, browser: str = "") -> str:

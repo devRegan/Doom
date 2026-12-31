@@ -11,9 +11,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
-from src.ai.client import AIWorker, build_system_prompt, trim_history
+from src.ai.client import (
+    AIWorker,
+    build_system_prompt,
+    sanitize_history,
+    strip_image_messages,
+    trim_history,
+)
 from src.ai.database import (
     db_append_chat,
     db_clear_chat,
@@ -34,7 +41,8 @@ from src.ai.memory import (
 from src.ai.tools_registry import RiskLevel
 from src.config import PROJECT_ROOT, Settings, load_settings
 from src.tools import build_default_registry
-from src.tools.file_tools import search_files, write_code_file
+from src.tools.app_tools import close_app, open_app
+from src.tools.file_tools import read_file_content, search_files, write_code_file
 from src.tools.system_tools import get_current_time, get_system_info, run_terminal_command
 from src.ui.character_widget import VALID_STATES, CharacterWidget
 from src.ui.companion_window import CompanionWindow
@@ -86,10 +94,17 @@ class DoomTests(unittest.TestCase):
     def test_protected_files_cannot_be_modified(self) -> None:
         res = write_code_file(".env", "API_KEY=hacked", open_in_vscode=False)
         self.assertIn("BLOCKED", res)
+        read_res = read_file_content(".env")
+        self.assertIn("BLOCKED", read_res)
+        search_res = search_files(".", "*", "API_KEY")
+        self.assertNotIn(str((PROJECT_ROOT / ".env").resolve()), search_res.splitlines())
 
     def test_destructive_terminal_commands_blocked(self) -> None:
         self.assertIn("BLOCKED", run_terminal_command("rm -rf /"))
         self.assertIn("sudo", run_terminal_command("sudo pacman -Syu").lower())
+        self.assertIn("BLOCKED", run_terminal_command("ydotool click 0x40"))
+        self.assertIn("BLOCKED", run_terminal_command("ydotool mousedown 0x40"))
+        self.assertIn("BLOCKED", run_terminal_command("python3 -c 'import pyautogui; pyautogui.mouseDown()'"))
 
     def test_system_info_and_time(self) -> None:
         self.assertTrue(get_current_time())
@@ -154,12 +169,57 @@ class DoomTests(unittest.TestCase):
     def test_worker_execute_tool_catches_errors(self) -> None:
         settings = Settings(api_key="test", base_url="http://localhost", model="test", allowed_dirs=[PROJECT_ROOT])
         worker = AIWorker(settings, build_default_registry(), [], "hi")
+        self.assertLessEqual(settings.max_tool_rounds, 8)
+        self.assertTrue(worker._is_failed_result("Exit code 1:\nerror"))
+        self.assertFalse(worker._is_failed_result("Exit code 0:\nok"))
 
         def broken_tool() -> str:
             raise RuntimeError("boom")
 
         out = worker._execute_tool("broken_tool", broken_tool, {})
         self.assertIn("Tool 'broken_tool' error: boom", out)
+
+    def test_strip_image_messages_removes_screenshots(self) -> None:
+        msgs = [
+            {"role": "user", "content": "check screen"},
+            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}}]},
+            {"role": "assistant", "content": "done"},
+        ]
+        cleaned = strip_image_messages(msgs)
+        self.assertEqual(len(cleaned), 2)
+        self.assertEqual(cleaned[0]["content"], "check screen")
+
+    def test_sanitize_history_drops_incomplete_tool_calls(self) -> None:
+        incomplete = [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}, {"id": "c2"}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "partial"},
+        ]
+        self.assertEqual(sanitize_history(incomplete), [{"role": "user", "content": "hi"}])
+
+        complete = [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+        ]
+        self.assertEqual(len(sanitize_history(complete)), 3)
+
+    def test_maybe_attach_screenshot_downscales_large_image(self) -> None:
+        import tempfile
+
+        settings = Settings(api_key="test", base_url="http://localhost", model="test", allowed_dirs=[PROJECT_ROOT])
+        worker = AIWorker(settings, build_default_registry(), [], "hi")
+        with tempfile.TemporaryDirectory() as tmp:
+            img_path = Path(tmp) / "wide.png"
+            QImage(2000, 1000, QImage.Format.Format_RGB32).save(str(img_path), "PNG")
+            attached = worker._maybe_attach_screenshot(f"ok [SCREENSHOT_PATH:{img_path}]")
+            self.assertEqual(len(attached), 1)
+            url = attached[0]["content"][1]["image_url"]["url"]
+            self.assertTrue(url.startswith("data:image/jpeg;base64,"))
+
+    def test_app_tools_handle_empty_input(self) -> None:
+        self.assertIn("empty", open_app("   ").lower())
+        self.assertIn("empty", close_app("").lower())
 
     def test_character_widget_states(self) -> None:
         widget = CharacterWidget()
@@ -176,6 +236,9 @@ class DoomTests(unittest.TestCase):
             self.assertEqual(win.windowTitle(), "Doom")
             self.assertEqual(win.tray.toolTip(), "Doom")
             self.assertFalse(win._walk_step_timer.isActive())
+            cx, cy = win._clamp_to_screen(-5000, -5000)
+            self.assertGreaterEqual(cx, 0)
+            self.assertGreaterEqual(cy, 0)
             win._toggle_chat(True)
             self.assertTrue(win._chat_open)
             self.assertLess(win.reply_view.height(), 60)
@@ -184,6 +247,13 @@ class DoomTests(unittest.TestCase):
         finally:
             win._quit_app()
             win.close()
+
+    def test_character_widget_paints_all_states(self) -> None:
+        widget = CharacterWidget()
+        for state in VALID_STATES:
+            widget.set_state(state)
+            pm = widget.grab()
+            self.assertFalse(pm.isNull())
 
 
 if __name__ == "__main__":

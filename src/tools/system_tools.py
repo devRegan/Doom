@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import datetime
+import os
 import platform
 import re
+import signal
 import subprocess
 
 from src.ai.tools_registry import RiskLevel, ToolRegistry
@@ -18,6 +20,8 @@ _BLOCKED_PATTERNS = [
     re.compile(r":\(\)\s*\{\s*:\|\:&\s*\};:"),
     re.compile(r">\s*/dev/sd[a-z]"),
     re.compile(r"\bshutdown\b|\breboot\b|\bpoweroff\b"),
+    re.compile(r"\bydotool\s+(mousedown|click\s+0x40|mousemove)\b"),
+    re.compile(r"\bpyautogui\.(mouseDown|click|moveTo)\b"),
 ]
 
 
@@ -57,20 +61,30 @@ def run_terminal_command(command: str) -> str:
             "(for example, konsole or your VS Code terminal)."
         )
 
+    proc: subprocess.Popen[str] | None = None
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             ["bash", "-lc", command],
-            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=20,
+            start_new_session=True,
         )
-        out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
+        stdout, stderr = proc.communicate(timeout=15)
+        out = (stdout or "") + (("\n[stderr]\n" + stderr) if stderr else "")
         out = out.strip() or "(no output)"
-        if len(out) > 3500:
-            out = out[:3500] + "\n... [output truncated]"
+        if len(out) > 3000:
+            out = out[:3000] + "\n... [output truncated]"
         return f"Exit code {proc.returncode}:\n{out}"
     except subprocess.TimeoutExpired:
-        return "Command timed out after 20 seconds."
+        if proc is not None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=2)
+        return "Command timed out after 15 seconds and its process group was terminated."
     except Exception as exc:
         return f"Command failed: {exc}"
 

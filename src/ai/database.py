@@ -5,8 +5,9 @@ from __future__ import annotations
 import datetime
 import json
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from src.config import PROJECT_ROOT
 
@@ -20,17 +21,25 @@ def _utc_now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
-def _connect(db_path: Path = DB_PATH) -> sqlite3.Connection:
+@contextmanager
+def _connect(db_path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), timeout=10.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def init_db(db_path: Path = DB_PATH) -> None:
     """Create tables if they do not exist and migrate legacy memory.json if present."""
     with _connect(db_path) as conn:
+        conn.execute("PRAGMA journal_mode=WAL;")
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS memories (

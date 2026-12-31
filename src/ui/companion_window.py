@@ -112,7 +112,7 @@ class CompanionWindow(QWidget):
 
         # Autonomous walking timer (only active while actually walking)
         self._walk_step_timer = QTimer(self)
-        self._walk_step_timer.setInterval(50)
+        self._walk_step_timer.setInterval(33)
         self._walk_step_timer.timeout.connect(self._on_walk_tick)
 
         # Periodically decide to stroll or rest
@@ -321,16 +321,27 @@ class CompanionWindow(QWidget):
             if self.character.state == "walking":
                 self.character.set_state("idle")
 
+    def _clamp_to_screen(self, x: int, y: int) -> tuple[int, int]:
+        """Keep the window comfortably inside the primary screen's available geometry."""
+        screen = QApplication.primaryScreen()
+        if not screen:
+            return x, max(0, y)
+        geo = screen.availableGeometry()
+        cx = max(geo.left() + 8, min(geo.right() - self.width() - 8, x))
+        cy = max(geo.top() + 8, min(geo.bottom() - self.height() - 8, y))
+        return cx, cy
+
     def _fit_reply_height(self) -> None:
         """Resize the reply box to fit its text cleanly without leaving a huge empty box."""
         doc = self.reply_view.document()
-        width = self.reply_view.viewport().width() or 284
+        width = max(260, self.chat_panel.width() - 22)
         doc.setTextWidth(width)
         h = int(doc.size().height()) + 6
         self.reply_view.setFixedHeight(max(26, min(200, h)))
         old_bottom = self.y() + self.height()
         self.adjustSize()
-        self.move(self.x(), max(0, old_bottom - self.height()))
+        nx, ny = self._clamp_to_screen(self.x(), old_bottom - self.height())
+        self.move(nx, ny)
 
     def _toggle_chat(self, force: bool | None = None) -> None:
         self._chat_open = (not self._chat_open) if force is None else force
@@ -343,7 +354,8 @@ class CompanionWindow(QWidget):
         else:
             old_bottom = self.y() + self.height()
             self.adjustSize()
-            self.move(self.x(), max(0, old_bottom - self.height()))
+            nx, ny = self._clamp_to_screen(self.x(), old_bottom - self.height())
+            self.move(nx, ny)
 
     # --- Autonomous walking ---
 
@@ -382,7 +394,7 @@ class CompanionWindow(QWidget):
         if not screen:
             return
         geo = screen.availableGeometry()
-        nx = self.x() + self._walk_dir * 3
+        nx = self.x() + self._walk_dir * 2
         if nx <= geo.left() + 12:
             nx = geo.left() + 12
             self._walk_dir = 1
@@ -468,30 +480,37 @@ class CompanionWindow(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             was_click = not self._drag_moved
             self._dragging = False
+            if self._drag_moved:
+                nx, ny = self._clamp_to_screen(self.x(), self.y())
+                self.move(nx, ny)
             if was_click and self.character.geometry().contains(event.position().toPoint()):
                 self._toggle_chat()
             event.accept()
 
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        self._dragging = False
+        super().focusOutEvent(event)
+
     def _show_context_menu(self, global_pos: QPoint) -> None:
         menu = QMenu(self)
         menu.setStyleSheet(_MENU_STYLE)
-        chat_act = menu.addAction("💬  Hide Chat" if self._chat_open else "💬  Ask / Chat")
+        chat_act = menu.addAction("Hide Chat" if self._chat_open else "Ask / Chat")
         chat_act.triggered.connect(lambda: self._toggle_chat())
 
-        clear_act = menu.addAction("🧹  Clear Chat")
+        clear_act = menu.addAction("Clear Chat")
         clear_act.triggered.connect(self._clear_chat)
 
-        walk_act = menu.addAction("⏸  Disable Walking" if self._walk_enabled else "🚶  Enable Walking")
+        walk_act = menu.addAction("Disable Walking" if self._walk_enabled else "Enable Walking")
         walk_act.triggered.connect(lambda: self.set_walk_enabled(not self._walk_enabled))
 
-        mem_act = menu.addAction("🧠  Memory...")
+        mem_act = menu.addAction("Memory...")
         mem_act.triggered.connect(self._open_memory_dialog)
 
-        hide_act = menu.addAction("🗕  Hide to Tray")
+        hide_act = menu.addAction("Hide to Tray")
         hide_act.triggered.connect(self.toggle_visibility)
 
         menu.addSeparator()
-        quit_act = menu.addAction("⏻  Quit Doom")
+        quit_act = menu.addAction("Quit Doom")
         quit_act.triggered.connect(self._quit_app)
         menu.exec(global_pos)
 
@@ -537,7 +556,8 @@ class CompanionWindow(QWidget):
 
     def _on_status_update(self, status: str) -> None:
         self.reply_view.setPlainText(status)
-        self._fit_reply_height()
+        if self._chat_open:
+            self._fit_reply_height()
 
     def _stop_worker(self) -> None:
         if self.worker is not None:

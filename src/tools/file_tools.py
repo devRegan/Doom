@@ -33,6 +33,8 @@ def list_files(directory: str = ".") -> str:
 def read_file_content(path: str) -> str:
     """Read a text file inside ALLOWED_DIRS."""
     target = Path(path).expanduser().resolve()
+    if target in PROTECTED_FILES:
+        return f"BLOCKED: {target.name} is a protected file and cannot be read."
     if not _is_allowed(target):
         return f"Access denied: {target} is outside ALLOWED_DIRS."
     if not target.is_file():
@@ -82,10 +84,12 @@ def search_files(directory: str = ".", pattern: str = "*", text_query: str = "")
     for p in target.rglob(pattern or "*"):
         if any(part in skip_dirs for part in p.parts):
             continue
-        if not p.is_file():
+        if not p.is_file() or p.resolve() in PROTECTED_FILES:
             continue
         if text_query:
             try:
+                if p.stat().st_size > 1_000_000:
+                    continue
                 content = p.read_text(encoding="utf-8", errors="ignore")
                 if text_query.lower() in content.lower():
                     matches.append(str(p))

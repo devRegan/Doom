@@ -79,6 +79,7 @@ def type_text(text: str) -> str:
     try:
         res = subprocess.run(
             ["ydotool", "type", "--", text],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=10,
@@ -109,6 +110,7 @@ def press_shortcut(shortcut: str) -> str:
     try:
         res = subprocess.run(
             ["ydotool", "key", *events],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=10,

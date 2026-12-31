@@ -29,8 +29,8 @@ class Settings:
     model: str
     allowed_dirs: list[Path]
     auto_approve: bool = True
-    max_tool_rounds: int = 12
-    max_history_messages: int = 36
+    max_tool_rounds: int = 8
+    max_history_messages: int = 28
 
     @property
     def is_configured(self) -> bool:

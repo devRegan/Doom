@@ -6,7 +6,7 @@ import math
 import random
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, Signal
+from PySide6.QtCore import QElapsedTimer, Qt, QTimer, QPointF, QRectF, Signal
 from PySide6.QtGui import (
     QColor,
     QLinearGradient,
@@ -40,10 +40,23 @@ class CharacterWidget(QWidget):
 
         self._state: str = "idle"
         self._facing: int = 1  # 1 = right, -1 = left
+        self._facing_offset: float = 3.0
         self._tick: float = 0.0
         self._blink_timer: float = 0.0
         self._is_blinking: bool = False
         self._particles: list[dict] = []
+        self._pop_energy: float = 0.0
+        self._frame_clock = QElapsedTimer()
+        self._frame_clock.start()
+
+        # Reusable painter assets to avoid per-frame allocations
+        self._body_grad = QLinearGradient(0, -30, 0, 30)
+        self._body_grad.setColorAt(0.0, QColor("#3B82F6"))
+        self._body_grad.setColorAt(1.0, QColor("#1D4ED8"))
+        self._body_pen = QPen(QColor("#93C5FD"), 2.0)
+        self._arm_pen = QPen(QColor("#60A5FA"), 4.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        self._hand_pen = QPen(QColor("#93C5FD"), 1.5)
+        self._hand_brush = QColor("#E2E8F0")
 
         # Optional GIF support
         self._gif_label = QLabel(self)
@@ -55,7 +68,7 @@ class CharacterWidget(QWidget):
 
         self._anim_timer = QTimer(self)
         self._anim_timer.timeout.connect(self._on_tick)
-        self._anim_timer.start(80)  # 12.5 FPS when idle to keep XWayland/compositor light
+        self._anim_timer.start(40)  # 25 FPS idle: smooth yet light on XWayland
 
     def _load_asset_gifs(self) -> None:
         if not ASSETS_DIR.exists():
@@ -82,8 +95,9 @@ class CharacterWidget(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self._frame_clock.restart()
         if not self._anim_timer.isActive():
-            self._anim_timer.start(80 if self._state == "idle" else 40)
+            self._anim_timer.start(40 if self._state == "idle" else 33)
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._anim_timer.stop()
@@ -97,8 +111,9 @@ class CharacterWidget(QWidget):
             return
         self._state = state
         self._tick = 0.0
+        self._pop_energy = 1.0
         if self.isVisible():
-            self._anim_timer.setInterval(80 if state == "idle" else 40)
+            self._anim_timer.setInterval(40 if state == "idle" else 33)
 
         # Spawn celebratory or error particles on state entry
         if state == "happy":
@@ -141,8 +156,13 @@ class CharacterWidget(QWidget):
     def _on_tick(self) -> None:
         if not self.isVisible():
             return
-        dt = self._anim_timer.interval() / 1000.0
+        elapsed_ms = self._frame_clock.restart()
+        dt = max(0.008, min(0.05, elapsed_ms / 1000.0)) if elapsed_ms > 0 else 0.033
         self._tick += dt
+
+        # Smoothly ease face direction when turning left/right
+        target_offset = self._facing * 3.0
+        self._facing_offset += (target_offset - self._facing_offset) * min(1.0, dt * 14.0)
 
         # Natural blinking every 3-5 seconds
         self._blink_timer += dt
@@ -163,6 +183,9 @@ class CharacterWidget(QWidget):
             if p["life"] > 0:
                 alive.append(p)
         self._particles = alive
+
+        if self._pop_energy > 0.0:
+            self._pop_energy = max(0.0, self._pop_energy - dt * 5.0)
 
         # Walking dust puffs
         if self._state == "walking" and random.random() < 0.15:
@@ -247,7 +270,8 @@ class CharacterWidget(QWidget):
         painter.save()
         painter.translate(cx, cy + bob)
         painter.rotate(tilt)
-        painter.scale(1.0, scale_y)
+        pop = math.sin(self._pop_energy * math.pi) * 0.08
+        painter.scale(1.0 + pop, scale_y - pop * 0.6)
 
         # Little feet (animated when walking)
         foot_l = math.sin(t * 9.0) * 6.0 if self._state == "walking" else 0.0
@@ -266,26 +290,31 @@ class CharacterWidget(QWidget):
                 QColor("#F87171") if self._state == "error" else QColor("#38BDF8")
             )
         )
-        painter.setBrush(tip_color)
+        # Antenna glow + tip
+        glow_c = QColor(tip_color)
+        glow_c.setAlpha(95)
+        painter.setBrush(glow_c)
         painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(QPointF(ant_wiggle, -43), 8.5, 8.5)
+        painter.setBrush(tip_color)
         painter.drawEllipse(QPointF(ant_wiggle, -43), 5.0, 5.0)
 
         # Main cute rounded body
-        body_grad = QLinearGradient(0, -30, 0, 30)
-        body_grad.setColorAt(0.0, QColor("#3B82F6"))
-        body_grad.setColorAt(1.0, QColor("#1D4ED8"))
-        painter.setBrush(QBrush(body_grad))
-        painter.setPen(QPen(QColor("#93C5FD"), 2.0))
+        painter.setBrush(QBrush(self._body_grad))
+        painter.setPen(self._body_pen)
         painter.drawRoundedRect(QRectF(-30, -28, 60, 56), 24, 24)
 
         # Expressive arms and hands
         self._draw_hands(painter, t)
 
         # Visor / Face plate
-        face_shift = self._facing * 3.0
+        face_shift = self._facing_offset
         painter.setBrush(QColor("#0F172A"))
         painter.setPen(QPen(QColor("#38BDF8"), 1.5))
         painter.drawRoundedRect(QRectF(-22 + face_shift, -15, 44, 28), 12, 12)
+        # Subtle visor reflection
+        painter.setPen(QPen(QColor(255, 255, 255, 32), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QPointF(-15 + face_shift, -11), QPointF(8 + face_shift, -11))
 
         # Rosy cheeks
         painter.setPen(Qt.PenStyle.NoPen)
@@ -321,13 +350,14 @@ class CharacterWidget(QWidget):
             eye_color = QColor("#C084FC") if self._state == "thinking" else QColor("#38BDF8")
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(eye_color)
+            look_x = math.sin(t * 0.9) * 1.1 if self._state == "idle" else 0.0
             look_y = -2.0 if self._state == "thinking" else 0.0
-            painter.drawEllipse(QPointF(left_x, eye_y + look_y), 4.2, 5.2)
-            painter.drawEllipse(QPointF(right_x, eye_y + look_y), 4.2, 5.2)
+            painter.drawEllipse(QPointF(left_x + look_x, eye_y + look_y), 4.2, 5.2)
+            painter.drawEllipse(QPointF(right_x + look_x, eye_y + look_y), 4.2, 5.2)
             # Eye shine
             painter.setBrush(QColor("#FFFFFF"))
-            painter.drawEllipse(QPointF(left_x - 1.2, eye_y + look_y - 1.5), 1.4, 1.4)
-            painter.drawEllipse(QPointF(right_x - 1.2, eye_y + look_y - 1.5), 1.4, 1.4)
+            painter.drawEllipse(QPointF(left_x + look_x - 1.2, eye_y + look_y - 1.5), 1.4, 1.4)
+            painter.drawEllipse(QPointF(right_x + look_x - 1.2, eye_y + look_y - 1.5), 1.4, 1.4)
 
             # Subtle eyebrows
             painter.setPen(QPen(QColor("#7DD3FC"), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
@@ -366,9 +396,9 @@ class CharacterWidget(QWidget):
 
     def _draw_hands(self, painter: QPainter, t: float) -> None:
         """Draw animated left and right arms/hands based on the current state."""
-        arm_pen = QPen(QColor("#60A5FA"), 4.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-        hand_pen = QPen(QColor("#93C5FD"), 1.5)
-        hand_brush = QColor("#E2E8F0")
+        arm_pen = self._arm_pen
+        hand_pen = self._hand_pen
+        hand_brush = self._hand_brush
 
         # Default resting hand positions
         lx, ly = -37.0, 10.0 + math.sin(t * 2.8) * 2.0
