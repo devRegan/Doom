@@ -267,10 +267,11 @@ class DoomTests(unittest.TestCase):
 
         with (
             patch("src.tools.input_tools.shutil.which", return_value="/usr/bin/ydotool"),
+            patch("src.tools.input_tools._screen_size", return_value=(1920, 1080)),
             patch("src.tools.input_tools.subprocess.run", return_value=SimpleNamespace(returncode=0, stderr="")) as run_mock,
         ):
-            self.assertIn("Moved cursor to (100, 200)", move_cursor(100, 200))
-            self.assertIn("Clicked left button at (300, 400)", click_screen(300, 400))
+            self.assertIn("Moved cursor to (500, 500) -> (960px, 540px)", move_cursor(500, 500))
+            self.assertIn("Clicked left button at (235, 275)", click_screen(235, 275))
             # Verify click_screen sends full click 0xC0 (down+up), never 0x40 alone
             last_cmd = run_mock.call_args[0][0]
             self.assertEqual(last_cmd, ["ydotool", "click", "0xC0"])

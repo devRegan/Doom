@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from openai import APIConnectionError, APIStatusError, AuthenticationError, OpenAI, RateLimitError
-from PySide6.QtCore import QBuffer, QIODevice, Qt, QThread, Signal
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QBuffer, QIODevice, QPointF, Qt, QThread, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 
 from src.ai.memory import format_memories_for_prompt
 from src.ai.tools_registry import RiskLevel, ToolRegistry
@@ -36,7 +36,7 @@ def build_system_prompt() -> str:
         "- Use `set_volume` / `media_control` for system volume, mute, play/pause, next/previous track.\n"
         "- Use `get_clipboard` / `set_clipboard` to read or copy text to the clipboard.\n"
         "- Use `inspect_screen` when the user asks about what is currently on their screen or to find UI coordinates.\n"
-        "- Use `move_cursor`, `click_screen`, `scroll_screen`, `type_text`, and `press_shortcut` when asked to directly interact with on-screen UI elements.\n"
+        "- Use `move_cursor`, `click_screen`, `scroll_screen`, `type_text`, and `press_shortcut` when asked to directly interact with on-screen UI elements. Always read the exact `(x, y)` from the screenshot's coordinate grid, click, and call `inspect_screen` again to verify the target opened before typing.\n"
         "- Use `create_drawing` whenever the user asks you to draw something (shapes, stars, hearts, diagrams, text on a canvas).\n"
         "- Use `fetch_webpage` to read web page contents or `web_search` to open a search in the browser.\n"
         "- Use `list_files`, `search_files`, `read_file_content`, `write_code_file`, and `write_docx_file` (for Word `.docx` files) for files and documents.\n"
@@ -167,8 +167,35 @@ class AIWorker(QThread):
         except Exception as tool_exc:
             return f"Tool '{tool_name}' error: {tool_exc}"
 
+    @staticmethod
+    def _draw_coord_grid(img: QImage) -> QImage:
+        """Draw a normalized 0..1000 coordinate grid on a copy of the screenshot."""
+        out = img.convertToFormat(QImage.Format.Format_RGB32)
+        p = QPainter(out)
+        p.setFont(QFont("Sans Serif", 11, QFont.Weight.Bold))
+        line_pen = QPen(QColor(56, 189, 248, 95), 1, Qt.PenStyle.DashLine)
+
+        w, h = out.width(), out.height()
+        for val in range(100, 1000, 100):
+            x = int(val / 1000.0 * w)
+            p.setPen(line_pen)
+            p.drawLine(x, 0, x, h)
+            p.fillRect(x + 2, 4, 36, 18, QColor(15, 23, 42, 195))
+            p.setPen(QColor("#38BDF8"))
+            p.drawText(QPointF(x + 5, 17), str(val))
+
+            y = int(val / 1000.0 * h)
+            p.setPen(line_pen)
+            p.drawLine(0, y, w, y)
+            p.fillRect(4, y + 2, 36, 18, QColor(15, 23, 42, 195))
+            p.setPen(QColor("#38BDF8"))
+            p.drawText(QPointF(7, y + 15), str(val))
+
+        p.end()
+        return out
+
     def _maybe_attach_screenshot(self, result: str) -> list[dict[str, Any]]:
-        """If a tool captured a screenshot, resize/compress and attach it as a vision message."""
+        """If a tool captured a screenshot, overlay a 1:1 coordinate grid and attach it as vision input."""
         if SCREENSHOT_MARKER not in result:
             return []
         try:
@@ -184,15 +211,17 @@ class AIWorker(QThread):
             img = QImage(str(img_path))
             if not img.isNull():
                 orig_w, orig_h = img.width(), img.height()
-                if orig_w > 1280:
-                    img = img.scaledToWidth(1280, Qt.TransformationMode.SmoothTransformation)
+                if orig_w > 1920:
+                    img = img.scaledToWidth(1920, Qt.TransformationMode.SmoothTransformation)
+                grid_img = self._draw_coord_grid(img)
                 caption = (
-                    f"Here is the captured screenshot (actual screen size: {orig_w}x{orig_h}; "
-                    f"image is {img.width()}x{img.height()} — use 0..{orig_w} x 0..{orig_h} coordinates for click_screen/move_cursor):"
+                    "Here is the captured screenshot. Coordinates are normalized 0..1000 "
+                    "(x=0..1000 left-to-right, y=0..1000 top-to-bottom), matching the cyan grid lines. "
+                    "Use 0..1000 coordinates for click_screen/move_cursor:"
                 )
                 buf = QBuffer()
                 buf.open(QIODevice.OpenModeFlag.WriteOnly)
-                if img.save(buf, "JPEG", 82):
+                if grid_img.save(buf, "JPEG", 82):
                     raw_bytes = bytes(buf.data())
                     mime = "image/jpeg"
                 buf.close()
@@ -375,7 +404,7 @@ class AIWorker(QThread):
                     tool_def = self.registry.get(name)
                     failed = False
 
-                    if call_sig in seen_calls:
+                    if call_sig in seen_calls and name != "inspect_screen":
                         result = (
                             f"STOPPED: '{name}' was already called with these exact arguments. "
                             "Do not repeat it; try a different approach or explain to the user."

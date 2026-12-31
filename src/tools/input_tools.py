@@ -5,6 +5,8 @@ from __future__ import annotations
 import shutil
 import subprocess
 
+from PySide6.QtWidgets import QApplication
+
 from src.ai.tools_registry import RiskLevel, ToolRegistry
 
 # Linux evdev keycodes from /usr/include/linux/input-event-codes.h
@@ -79,12 +81,27 @@ _CLICK_CODES: dict[str, str] = {
 }
 
 
+def _screen_size() -> tuple[int, int]:
+    """Return primary screen (width, height) in pixels."""
+    app = QApplication.instance()
+    if app is not None:
+        screen = app.primaryScreen()
+        if screen is not None:
+            geo = screen.geometry()
+            if geo.width() > 0 and geo.height() > 0:
+                return geo.width(), geo.height()
+    return 1920, 1080
+
+
 def move_cursor(x: int, y: int) -> str:
-    """Move the OS mouse cursor to absolute screen coordinates (x, y) using ydotool."""
+    """Move the OS mouse cursor using normalized 0..1000 screen coordinates."""
     if not shutil.which("ydotool"):
         return "ydotool is not installed."
-    px = max(0, int(x))
-    py = max(0, int(y))
+    nx = max(0, min(1000, int(x)))
+    ny = max(0, min(1000, int(y)))
+    sw, sh = _screen_size()
+    px = int(nx / 1000.0 * sw)
+    py = int(ny / 1000.0 * sh)
     try:
         res = subprocess.run(
             ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)],
@@ -95,7 +112,7 @@ def move_cursor(x: int, y: int) -> str:
         )
         if res.returncode != 0:
             return f"ydotool mousemove failed: {res.stderr.strip()}"
-        return f"Moved cursor to ({px}, {py})."
+        return f"Moved cursor to ({nx}, {ny}) -> ({px}px, {py}px)."
     except Exception as exc:
         return f"Failed to move cursor: {exc}"
 
@@ -241,12 +258,12 @@ def register_input_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="move_cursor",
-        description="Move the OS mouse cursor to absolute screen coordinates (x, y).",
+        description="Move the OS mouse cursor using normalized 0..1000 coordinates (0,0=top-left, 1000,1000=bottom-right).",
         parameters={
             "type": "object",
             "properties": {
-                "x": {"type": "integer", "description": "Screen X coordinate"},
-                "y": {"type": "integer", "description": "Screen Y coordinate"},
+                "x": {"type": "integer", "description": "Normalized X coordinate (0..1000)"},
+                "y": {"type": "integer", "description": "Normalized Y coordinate (0..1000)"},
             },
             "required": ["x", "y"],
         },
@@ -255,12 +272,12 @@ def register_input_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="click_screen",
-        description="Move the OS cursor to (x, y) and perform a full mouse click (left/right/middle, single or double).",
+        description="Move the OS cursor to normalized (x, y) in 0..1000 space and perform a mouse click.",
         parameters={
             "type": "object",
             "properties": {
-                "x": {"type": "integer", "description": "Screen X coordinate"},
-                "y": {"type": "integer", "description": "Screen Y coordinate"},
+                "x": {"type": "integer", "description": "Normalized X coordinate (0..1000)"},
+                "y": {"type": "integer", "description": "Normalized Y coordinate (0..1000)"},
                 "button": {"type": "string", "description": "'left' (default), 'right', or 'middle'"},
                 "double": {"type": "boolean", "description": "True for double-click (default false)"},
             },
@@ -271,13 +288,13 @@ def register_input_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="scroll_screen",
-        description="Scroll the mouse wheel up (positive) or down (negative), optionally moving to (x, y) first.",
+        description="Scroll the mouse wheel up (positive) or down (negative), optionally moving to normalized (x, y) in 0..1000 first.",
         parameters={
             "type": "object",
             "properties": {
                 "amount": {"type": "integer", "description": "Wheel steps (+up, -down, e.g. 5 or -5)"},
-                "x": {"type": "integer", "description": "Optional screen X coordinate"},
-                "y": {"type": "integer", "description": "Optional screen Y coordinate"},
+                "x": {"type": "integer", "description": "Optional normalized X coordinate (0..1000)"},
+                "y": {"type": "integer", "description": "Optional normalized Y coordinate (0..1000)"},
             },
             "required": ["amount"],
         },
