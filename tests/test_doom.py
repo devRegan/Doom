@@ -14,7 +14,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PySide6.QtWidgets import QApplication
 
 from src.ai.client import AIWorker, build_system_prompt, trim_history
-from src.ai.memory import forget_fact, recall_memories, remember_fact
+from src.ai.database import (
+    db_append_chat,
+    db_clear_chat,
+    db_load_memories,
+    db_load_recent_chat,
+    db_search_chat,
+    init_db,
+)
+from src.ai.memory import (
+    delete_note,
+    forget_fact,
+    recall_memories,
+    remember_fact,
+    save_note,
+    search_chat_history,
+    search_notes,
+)
 from src.ai.tools_registry import RiskLevel
 from src.config import PROJECT_ROOT, Settings, load_settings
 from src.tools import build_default_registry
@@ -56,6 +72,10 @@ class DoomTests(unittest.TestCase):
             "remember_fact",
             "recall_memories",
             "forget_fact",
+            "save_note",
+            "search_notes",
+            "delete_note",
+            "search_chat_history",
         ]
         for name in expected:
             self.assertIsNotNone(reg.get(name), f"Missing tool: {name}")
@@ -93,6 +113,30 @@ class DoomTests(unittest.TestCase):
         self.assertIn("_test_pref: chrome", recall_memories())
         forget_fact("_test_pref")
         self.assertNotIn("_test_pref", recall_memories())
+
+    def test_sqlite_notes_and_chat_history(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_file = Path(tmp) / "test.db"
+            init_db(db_file)
+            db_append_chat("user", "hello doom", db_path=db_file)
+            db_append_chat("assistant", "hi there", db_path=db_file)
+            recent = db_load_recent_chat(db_path=db_file)
+            self.assertEqual(len(recent), 2)
+            self.assertEqual(recent[0]["content"], "hello doom")
+            found = db_search_chat("doom", db_path=db_file)
+            self.assertEqual(len(found), 1)
+            db_clear_chat(db_path=db_file)
+            self.assertEqual(db_load_recent_chat(db_path=db_file), [])
+            self.assertEqual(db_load_memories(db_path=db_file), {})
+
+        res = save_note("_test_note", "buy milk", "errands")
+        self.assertIn("Saved note #", res)
+        note_id = int(res.split("#")[1].split(":")[0])
+        self.assertIn("buy milk", search_notes("_test_note"))
+        self.assertIn("Deleted note", delete_note(note_id))
+        self.assertIn("Please provide", search_chat_history(""))
 
     def test_search_files_finds_main(self) -> None:
         res = search_files(".", "*.py", "CompanionWindow")

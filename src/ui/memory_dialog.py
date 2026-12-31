@@ -47,7 +47,7 @@ class MemoryDialog(QDialog):
         )
 
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Saved preferences and facts (stored locally in data/memory.json):"))
+        layout.addWidget(QLabel("Saved preferences and facts (stored locally in data/doom.db):"))
 
         self.list_widget = QListWidget()
         layout.addWidget(self.list_widget)

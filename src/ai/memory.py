@@ -1,40 +1,30 @@
-"""Local persistent memory for user preferences, nicknames, and facts."""
+"""Local persistent memory & notes backed by SQLite (data/doom.db)."""
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
+from src.ai.database import (
+    db_delete_memory,
+    db_delete_note,
+    db_load_memories,
+    db_save_memories,
+    db_save_note,
+    db_search_chat,
+    db_search_notes,
+    db_upsert_memory,
+)
 from src.ai.tools_registry import RiskLevel, ToolRegistry
-from src.config import PROJECT_ROOT
-
-DATA_DIR = PROJECT_ROOT / "data"
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-MEMORY_FILE = DATA_DIR / "memory.json"
 
 _SENSITIVE_KEYWORDS = ("password", "passwd", "secret", "api_key", "apikey", "token", "private_key")
 
 
 def load_memories() -> dict[str, str]:
-    """Load all saved memories from disk."""
-    if not MEMORY_FILE.exists():
-        return {}
-    try:
-        data = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return {str(k): str(v) for k, v in data.items()}
-    except Exception:
-        pass
-    return {}
+    """Load all saved memories from the local database."""
+    return db_load_memories()
 
 
 def save_memories(memories: dict[str, str]) -> None:
-    """Persist memories dictionary to disk."""
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    MEMORY_FILE.write_text(
-        json.dumps(memories, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    """Persist memories dictionary to the local database."""
+    db_save_memories(memories)
 
 
 def remember_fact(key: str, value: str) -> str:
@@ -46,10 +36,9 @@ def remember_fact(key: str, value: str) -> str:
     if any(bad in low for bad in _SENSITIVE_KEYWORDS):
         return "BLOCKED: Sensitive credentials (passwords, API keys, tokens) are never stored in memory."
 
-    memories = load_memories()
-    memories[clean_key] = value.strip()
-    save_memories(memories)
-    return f"Remembered '{clean_key}' = '{value.strip()}'."
+    clean_val = value.strip()
+    db_upsert_memory(clean_key, clean_val)
+    return f"Remembered '{clean_key}' = '{clean_val}'."
 
 
 def recall_memories() -> str:
@@ -62,27 +51,68 @@ def recall_memories() -> str:
 
 def forget_fact(key: str) -> str:
     """Delete a saved memory by key."""
-    memories = load_memories()
-    if key not in memories:
+    if not db_delete_memory(key):
         return f"No memory found for '{key}'."
-    del memories[key]
-    save_memories(memories)
     return f"Forgot '{key}'."
 
 
+def save_note(title: str, content: str, tags: str = "") -> str:
+    """Save a structured note to the local SQLite database."""
+    if not title.strip() or not content.strip():
+        return "Both title and content are required to save a note."
+    note_id = db_save_note(title, content, tags)
+    return f"Saved note #{note_id}: '{title.strip()}'."
+
+
+def search_notes(query: str = "") -> str:
+    """Search saved notes in the local SQLite database (or list recent notes if query is empty)."""
+    rows = db_search_notes(query)
+    if not rows:
+        return "No matching notes found."
+    lines = []
+    for r in rows:
+        tag_str = f" [{r['tags']}]" if r.get("tags") else ""
+        lines.append(f"#{r['id']} | {r['title']}{tag_str}: {r['content']}")
+    return "\n".join(lines)
+
+
+def delete_note(note_id: int) -> str:
+    """Delete a saved note by ID."""
+    if not db_delete_note(int(note_id)):
+        return f"No note found with ID #{note_id}."
+    return f"Deleted note #{note_id}."
+
+
+def search_chat_history(query: str) -> str:
+    """Search past conversation messages stored in the local database."""
+    if not query.strip():
+        return "Please provide a search query."
+    rows = db_search_chat(query)
+    if not rows:
+        return "No matching past messages found."
+    return "\n".join(f"{r['role']}: {r['content']}" for r in rows)
+
+
 def format_memories_for_prompt() -> str:
-    """Format memories for inclusion in the system prompt."""
+    """Format memories and recent notes for inclusion in the system prompt."""
+    parts: list[str] = []
     memories = load_memories()
-    if not memories:
-        return ""
-    lines = "\n".join(f"- {k}: {v}" for k, v in memories.items())
-    return f"\n\nSaved user preferences & memory:\n{lines}"
+    if memories:
+        lines = "\n".join(f"- {k}: {v}" for k, v in memories.items())
+        parts.append(f"Saved user preferences & memory:\n{lines}")
+
+    notes = db_search_notes(limit=8)
+    if notes:
+        note_lines = "\n".join(f"- #{n['id']} {n['title']}: {n['content'][:120]}" for n in notes)
+        parts.append(f"Recent saved notes:\n{note_lines}")
+
+    return ("\n\n" + "\n\n".join(parts)) if parts else ""
 
 
 def register_memory_tools(registry: ToolRegistry) -> None:
     registry.register(
         name="remember_fact",
-        description="Remember a user preference, nickname, or fact locally across restarts (never store passwords/keys).",
+        description="Remember a user preference, nickname, or fact in the local database (never store passwords/keys).",
         parameters={
             "type": "object",
             "properties": {
@@ -96,7 +126,7 @@ def register_memory_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="recall_memories",
-        description="View all saved user preferences and memories.",
+        description="View all saved user preferences and memories from the local database.",
         parameters={"type": "object", "properties": {}, "required": []},
         func=recall_memories,
         risk=RiskLevel.SAFE,
@@ -112,5 +142,59 @@ def register_memory_tools(registry: ToolRegistry) -> None:
             "required": ["key"],
         },
         func=forget_fact,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="save_note",
+        description="Save a note, todo, or structured info to the local SQLite database.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Short note title"},
+                "content": {"type": "string", "description": "Note body"},
+                "tags": {"type": "string", "description": "Optional comma-separated tags"},
+            },
+            "required": ["title", "content"],
+        },
+        func=save_note,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="search_notes",
+        description="Search saved notes in the local database (leave query empty to list recent notes).",
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Optional search keyword"},
+            },
+            "required": [],
+        },
+        func=search_notes,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="delete_note",
+        description="Delete a saved note from the local database by its ID number.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "note_id": {"type": "integer", "description": "Note ID (e.g. 1)"},
+            },
+            "required": ["note_id"],
+        },
+        func=delete_note,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="search_chat_history",
+        description="Search past conversation messages stored in the local database.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Keyword to search in past chats"},
+            },
+            "required": ["query"],
+        },
+        func=search_chat_history,
         risk=RiskLevel.SAFE,
     )

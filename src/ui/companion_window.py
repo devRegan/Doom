@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.ai.client import AIWorker
+from src.ai.database import db_append_chat, db_clear_chat, db_load_recent_chat
 from src.ai.tools_registry import ToolRegistry
 from src.config import Settings
 from src.tools.desktop_tools import init_clipboard_bridge
@@ -85,7 +86,7 @@ class CompanionWindow(QWidget):
         super().__init__()
         self.settings = settings
         self.registry = registry
-        self.history: list[dict] = []
+        self.history: list[dict] = db_load_recent_chat(limit=16)
         self.worker: AIWorker | None = None
 
         self._dragging = False
@@ -401,6 +402,7 @@ class CompanionWindow(QWidget):
 
     def _clear_chat(self) -> None:
         self.history.clear()
+        db_clear_chat()
         self.reply_view.setPlainText("Chat cleared. What can I help with?")
         if self._chat_open:
             self._fit_reply_height()
@@ -518,6 +520,7 @@ class CompanionWindow(QWidget):
         self.prompt_input.setEnabled(False)
         self.send_btn.hide()
         self.stop_btn.show()
+        db_append_chat("user", text)
         self.reply_view.setPlainText("Thinking...")
         self._fit_reply_height()
         self._idle_reset_timer.stop()
@@ -557,6 +560,7 @@ class CompanionWindow(QWidget):
         self.prompt_input.setFocus()
 
     def _on_finished_reply(self, reply: str) -> None:
+        db_append_chat("assistant", reply)
         self.reply_view.setMarkdown(reply)
         self._cleanup_worker()
         self._fit_reply_height()
