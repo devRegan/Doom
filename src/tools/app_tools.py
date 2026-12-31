@@ -64,6 +64,31 @@ def close_app(app_name: str) -> str:
     return f"No running process named '{candidates[0]}' found."
 
 
+def _get_default_browser_exe() -> str | None:
+    """Detect the system default web browser executable via xdg-settings."""
+    try:
+        res = subprocess.run(
+            ["xdg-settings", "get", "default-web-browser"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        desktop = res.stdout.strip().lower()
+        if desktop:
+            stem = desktop.removesuffix(".desktop")
+            for key, exes in _APP_ALIASES.items():
+                if key in stem:
+                    for exe in exes:
+                        if shutil.which(exe):
+                            return exe
+            if shutil.which(stem):
+                return stem
+    except Exception:
+        pass
+    return None
+
+
 def open_url(url: str, browser: str = "") -> str:
     """Open a URL in the specified browser, or the system default browser."""
     if not url.startswith(("http://", "https://")):
@@ -75,10 +100,6 @@ def open_url(url: str, browser: str = "") -> str:
             if shutil.which(exe):
                 chosen = exe
                 break
-    elif shutil.which("google-chrome-stable"):
-        chosen = "google-chrome-stable"
-    elif shutil.which("firefox"):
-        chosen = "firefox"
     subprocess.Popen(
         [chosen, url],
         stdout=subprocess.DEVNULL,
@@ -88,11 +109,11 @@ def open_url(url: str, browser: str = "") -> str:
     return f"Opened {url} in {chosen}."
 
 
-def web_search(query: str) -> str:
-    """Open a web search in Firefox."""
+def web_search(query: str, browser: str = "") -> str:
+    """Open a web search in the system default browser (or specified browser)."""
     encoded = urllib.parse.quote_plus(query)
     url = f"https://duckduckgo.com/?q={encoded}"
-    return open_url(url)
+    return open_url(url, browser=browser)
 
 
 def play_youtube(query: str, browser: str = "") -> str:
@@ -122,16 +143,26 @@ def play_youtube(query: str, browser: str = "") -> str:
     return open_url(f"https://www.youtube.com/results?search_query={encoded}", browser=browser)
 
 
-def open_tabs(browser: str = "firefox", count: int = 1, urls: list[str] | None = None) -> str:
-    """Open one or more new tabs in Firefox or Chrome without needing window focus."""
-    b_norm = browser.strip().lower().replace("-", " ").replace("_", " ")
-    chosen = None
-    for exe in _APP_ALIASES.get(b_norm, [browser.strip().lower()]):
-        if shutil.which(exe):
-            chosen = exe
-            break
+def open_tabs(browser: str = "", count: int = 1, urls: list[str] | None = None) -> str:
+    """Open one or more new tabs in the requested or system default browser."""
+    chosen: str | None = None
+    if browser.strip():
+        b_norm = browser.strip().lower().replace("-", " ").replace("_", " ")
+        for exe in _APP_ALIASES.get(b_norm, [browser.strip().lower()]):
+            if shutil.which(exe):
+                chosen = exe
+                break
+        if not chosen:
+            return f"Could not find browser '{browser}'."
+    else:
+        chosen = _get_default_browser_exe()
+
     if not chosen:
-        return f"Could not find browser '{browser}'."
+        if urls:
+            for u in urls:
+                open_url(u)
+            return f"Opened {len(urls)} tab(s) in system default browser."
+        return "Could not detect system default browser."
 
     targets = list(urls) if urls else ["about:newtab" if "firefox" in chosen else "about:blank"] * max(1, count)
     for target in targets:
@@ -176,12 +207,12 @@ def register_app_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="open_url",
-        description="Open a website URL in a browser (Chrome, Firefox, or system default).",
+        description="Open a website URL in the system default browser (or a specific browser if requested).",
         parameters={
             "type": "object",
             "properties": {
                 "url": {"type": "string", "description": "Website URL"},
-                "browser": {"type": "string", "description": "Optional browser name (e.g. 'chrome', 'firefox')"},
+                "browser": {"type": "string", "description": "Optional specific browser (leave empty for system default)"},
             },
             "required": ["url"],
         },
@@ -190,11 +221,12 @@ def register_app_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="web_search",
-        description="Search the web in Firefox.",
+        description="Search the web in the system default browser (or a specific browser if requested).",
         parameters={
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Search query"},
+                "browser": {"type": "string", "description": "Optional specific browser (leave empty for system default)"},
             },
             "required": ["query"],
         },
@@ -203,12 +235,12 @@ def register_app_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="play_youtube",
-        description="Search and play a song or video on YouTube in Chrome or Firefox.",
+        description="Search and play a song or video on YouTube in the system default browser (or specified browser).",
         parameters={
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Song or video name"},
-                "browser": {"type": "string", "description": "Optional browser ('chrome' or 'firefox')"},
+                "browser": {"type": "string", "description": "Optional specific browser (leave empty for system default)"},
             },
             "required": ["query"],
         },
@@ -217,11 +249,11 @@ def register_app_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="open_tabs",
-        description="Open one or more new tabs in Firefox or Google Chrome.",
+        description="Open one or more new tabs in the system default browser (or a specific browser if requested).",
         parameters={
             "type": "object",
             "properties": {
-                "browser": {"type": "string", "description": "Browser name ('firefox' or 'chrome')"},
+                "browser": {"type": "string", "description": "Optional browser name (leave empty for system default)"},
                 "count": {"type": "integer", "description": "Number of blank tabs to open (if urls not given)"},
                 "urls": {
                     "type": "array",
@@ -229,7 +261,7 @@ def register_app_tools(registry: ToolRegistry) -> None:
                     "description": "Optional list of URLs to open in new tabs",
                 },
             },
-            "required": ["browser"],
+            "required": [],
         },
         func=open_tabs,
         risk=RiskLevel.SAFE,

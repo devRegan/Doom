@@ -41,8 +41,9 @@ from src.ai.memory import (
 from src.ai.tools_registry import RiskLevel
 from src.config import PROJECT_ROOT, Settings, load_settings
 from src.tools import build_default_registry
-from src.tools.app_tools import close_app, open_app
-from src.tools.file_tools import read_file_content, search_files, write_code_file
+from src.tools.app_tools import close_app, open_app, open_url
+from src.tools.desktop_tools import create_drawing
+from src.tools.file_tools import read_file_content, search_files, write_code_file, write_docx_file
 from src.tools.system_tools import get_current_time, get_system_info, run_terminal_command
 from src.ui.character_widget import VALID_STATES, CharacterWidget
 from src.ui.companion_window import CompanionWindow
@@ -69,6 +70,7 @@ class DoomTests(unittest.TestCase):
             "search_files",
             "read_file_content",
             "write_code_file",
+            "write_docx_file",
             "type_text",
             "press_shortcut",
             "set_volume",
@@ -77,6 +79,7 @@ class DoomTests(unittest.TestCase):
             "get_clipboard",
             "set_clipboard",
             "fetch_webpage",
+            "create_drawing",
             "remember_fact",
             "recall_memories",
             "forget_fact",
@@ -220,6 +223,48 @@ class DoomTests(unittest.TestCase):
     def test_app_tools_handle_empty_input(self) -> None:
         self.assertIn("empty", open_app("   ").lower())
         self.assertIn("empty", close_app("").lower())
+
+    def test_open_url_uses_system_default_browser_unless_specified(self) -> None:
+        from unittest.mock import patch
+
+        with patch("src.tools.app_tools.subprocess.Popen") as popen_mock:
+            res = open_url("https://example.com")
+            self.assertIn("xdg-open", res)
+            self.assertEqual(popen_mock.call_args[0][0][0], "xdg-open")
+
+    def test_write_docx_file_and_create_drawing(self) -> None:
+        import tempfile
+        import docx
+
+        with tempfile.TemporaryDirectory() as tmp:
+            docx_path = Path(tmp) / "note.docx"
+            res = write_docx_file(
+                str(docx_path),
+                "# Section\n- Point A\nHello world.",
+                title="Test Doc",
+                open_after=False,
+            )
+            self.assertIn("Saved Word document", res)
+            loaded = docx.Document(str(docx_path))
+            texts = [p.text for p in loaded.paragraphs]
+            self.assertIn("Test Doc", texts)
+            self.assertIn("Point A", texts)
+            self.assertIn("Hello world.", texts)
+
+            png_path = Path(tmp) / "art.png"
+            draw_res = create_drawing(
+                str(png_path),
+                [
+                    {"type": "circle", "x": 200, "y": 200, "r": 50, "color": "#2563EB", "fill": "#93C5FD"},
+                    {"type": "star", "x": 400, "y": 200, "r": 40, "color": "#F59E0B", "fill": "#FDE68A"},
+                    {"type": "heart", "x": 600, "y": 200, "size": 50, "color": "#DC2626", "fill": "#FCA5A5"},
+                    {"type": "text", "x": 320, "y": 350, "text": "Doom", "color": "#0F172A"},
+                ],
+                open_after=False,
+            )
+            self.assertIn("Saved drawing", draw_res)
+            self.assertTrue(png_path.is_file())
+            self.assertFalse(QImage(str(png_path)).isNull())
 
     def test_character_widget_states(self) -> None:
         widget = CharacterWidget()

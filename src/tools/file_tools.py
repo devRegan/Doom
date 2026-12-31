@@ -71,6 +71,53 @@ def write_code_file(path: str, content: str, open_in_vscode: bool = True) -> str
     return msg
 
 
+def write_docx_file(path: str, content: str, title: str = "", open_after: bool = False) -> str:
+    """Create or overwrite a formatted Word (.docx) document with headings, bullets, and paragraphs."""
+    import docx  # type: ignore
+
+    target = Path(path).expanduser()
+    if target.suffix.lower() != ".docx":
+        target = target.with_suffix(".docx")
+    target = target.resolve()
+
+    if target in PROTECTED_FILES:
+        return f"BLOCKED: {target.name} is a protected file and cannot be modified."
+    if not _is_allowed(target):
+        return f"Access denied: {target} is outside ALLOWED_DIRS."
+
+    doc = docx.Document()
+    if title.strip():
+        doc.add_heading(title.strip(), level=0)
+
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("### "):
+            doc.add_heading(line[4:].strip(), level=3)
+        elif line.startswith("## "):
+            doc.add_heading(line[3:].strip(), level=2)
+        elif line.startswith("# "):
+            doc.add_heading(line[2:].strip(), level=1)
+        elif line.startswith(("- ", "* ")):
+            doc.add_paragraph(line[2:].strip(), style="List Bullet")
+        else:
+            doc.add_paragraph(line)
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(str(target))
+    msg = f"Saved Word document to {target}."
+    if open_after and shutil.which("xdg-open"):
+        subprocess.Popen(
+            ["xdg-open", str(target)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        msg += " Opened in default document app."
+    return msg
+
+
 def search_files(directory: str = ".", pattern: str = "*", text_query: str = "") -> str:
     """Search for files by glob pattern and/or text content inside a directory."""
     target = Path(directory).expanduser().resolve()
@@ -158,4 +205,20 @@ def register_file_tools(registry: ToolRegistry) -> None:
         },
         func=write_code_file,
         risk=RiskLevel.CONFIRM,
+    )
+    registry.register(
+        name="write_docx_file",
+        description="Create or overwrite a formatted Microsoft Word (.docx) document with optional title, headings, and bullet lists.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Target .docx file path"},
+                "content": {"type": "string", "description": "Document body (supports # headings and - bullets)"},
+                "title": {"type": "string", "description": "Optional document title"},
+                "open_after": {"type": "boolean", "description": "Whether to open the .docx file afterward"},
+            },
+            "required": ["path", "content"],
+        },
+        func=write_docx_file,
+        risk=RiskLevel.SAFE,
     )
