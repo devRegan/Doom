@@ -52,8 +52,8 @@ from src.config import PROJECT_ROOT, Settings, load_settings
 from src.tools import build_default_registry
 from src.tools.app_tools import close_app, open_app, open_url
 from src.tools.desktop_tools import create_drawing
-from src.tools.file_tools import read_file_content, search_files, write_code_file, write_docx_file
-from src.tools.input_tools import click_screen, move_cursor, scroll_screen
+from src.tools.file_tools import move_path, read_file_content, search_files, write_code_file, write_docx_file
+from src.tools.input_tools import click_screen, drag_screen, move_cursor, scroll_screen
 from src.tools.system_tools import get_current_time, get_system_info, run_terminal_command
 from src.ui.character_widget import VALID_STATES, CharacterWidget
 from src.ui.companion_window import CompanionWindow
@@ -82,11 +82,13 @@ class DoomTests(unittest.TestCase):
             "read_file_content",
             "write_code_file",
             "write_docx_file",
+            "move_path",
             "type_text",
             "press_shortcut",
             "move_cursor",
             "click_screen",
             "scroll_screen",
+            "drag_screen",
             "set_volume",
             "media_control",
             "inspect_screen",
@@ -278,6 +280,24 @@ class DoomTests(unittest.TestCase):
             self.assertIn("Double-clicked right button", click_screen(10, 20, button="right", double=True))
             self.assertIn("Unsupported button", click_screen(10, 20, button="invalid"))
             self.assertIn("Scrolled down by 5", scroll_screen(-5))
+            drag_res = drag_screen(100, 100, 500, 500)
+            self.assertIn("Dragged from (100, 100) to (500, 500)", drag_res)
+            # Verify drag_screen always releases left button (0x80) at the end
+            self.assertEqual(run_mock.call_args[0][0], ["ydotool", "click", "0x80"])
+
+    def test_move_path_moves_file_and_blocks_protected(self) -> None:
+        import tempfile
+
+        self.assertIn("BLOCKED", move_path(".env", "/tmp/evil.env"))
+        with tempfile.TemporaryDirectory() as tmp:
+            src_file = Path(tmp) / "a.txt"
+            dest_dir = Path(tmp) / "folder"
+            dest_dir.mkdir()
+            src_file.write_text("hello", encoding="utf-8")
+            res = move_path(str(src_file), str(dest_dir))
+            self.assertIn("Moved", res)
+            self.assertFalse(src_file.exists())
+            self.assertTrue((dest_dir / "a.txt").is_file())
 
     def test_open_url_uses_system_default_browser_unless_specified(self) -> None:
         from unittest.mock import patch

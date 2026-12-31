@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import time
 
 from PySide6.QtWidgets import QApplication
 
@@ -176,6 +177,62 @@ def scroll_screen(amount: int, x: int | None = None, y: int | None = None) -> st
         return f"Failed to scroll: {exc}"
 
 
+def drag_screen(start_x: int, start_y: int, end_x: int, end_y: int) -> str:
+    """Press left button at (start_x, start_y), drag smoothly to (end_x, end_y), and always release."""
+    if not shutil.which("ydotool"):
+        return "ydotool is not installed."
+    sx = max(0, min(1000, int(start_x)))
+    sy = max(0, min(1000, int(start_y)))
+    ex = max(0, min(1000, int(end_x)))
+    ey = max(0, min(1000, int(end_y)))
+
+    move_res = move_cursor(sx, sy)
+    if not move_res.startswith("Moved cursor"):
+        return move_res
+
+    sw, sh = _screen_size()
+    down_ok = False
+    try:
+        res_down = subprocess.run(
+            ["ydotool", "click", "0x40"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res_down.returncode != 0:
+            return f"ydotool mouse down failed: {res_down.stderr.strip()}"
+        down_ok = True
+        time.sleep(0.06)
+
+        steps = 10
+        for i in range(1, steps + 1):
+            t = i / steps
+            px = int(((sx + (ex - sx) * t) / 1000.0) * sw)
+            py = int(((sy + (ey - sy) * t) / 1000.0) * sh)
+            subprocess.run(
+                ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            time.sleep(0.015)
+
+        return f"Dragged from ({sx}, {sy}) to ({ex}, {ey})."
+    except Exception as exc:
+        return f"Failed to drag: {exc}"
+    finally:
+        if down_ok:
+            subprocess.run(
+                ["ydotool", "click", "0x80"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+
+
 def type_text(text: str) -> str:
     """Type text into the currently focused window using ydotool."""
     if not shutil.which("ydotool"):
@@ -299,5 +356,21 @@ def register_input_tools(registry: ToolRegistry) -> None:
             "required": ["amount"],
         },
         func=scroll_screen,
+        risk=RiskLevel.CONFIRM,
+    )
+    registry.register(
+        name="drag_screen",
+        description="Drag and drop on screen from normalized (start_x, start_y) to (end_x, end_y) in 0..1000 space.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "start_x": {"type": "integer", "description": "Start normalized X coordinate (0..1000)"},
+                "start_y": {"type": "integer", "description": "Start normalized Y coordinate (0..1000)"},
+                "end_x": {"type": "integer", "description": "End normalized X coordinate (0..1000)"},
+                "end_y": {"type": "integer", "description": "End normalized Y coordinate (0..1000)"},
+            },
+            "required": ["start_x", "start_y", "end_x", "end_y"],
+        },
+        func=drag_screen,
         risk=RiskLevel.CONFIRM,
     )

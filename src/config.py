@@ -44,10 +44,16 @@ def load_settings() -> Settings:
     if PROJECT_ROOT.resolve() not in allowed:
         allowed.insert(0, PROJECT_ROOT.resolve())
 
+    try:
+        max_rounds = max(1, min(30, int(os.getenv("MAX_TOOL_ROUNDS", "16"))))
+    except ValueError:
+        max_rounds = 16
+
     return Settings(
         api_key=os.getenv("API_KEY", "").strip(),
         base_url=os.getenv("BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/").strip(),
-        model=os.getenv("MODEL", "gemini-2.5-flash").strip(),
+        model=os.getenv("MODEL", "gemini-3.5-flash-lite").strip(),
         allowed_dirs=allowed,
         auto_approve=os.getenv("AUTO_APPROVE", "true").strip().lower() in ("1", "true", "yes", "on"),
+        max_tool_rounds=max_rounds,
     )

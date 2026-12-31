@@ -149,6 +149,27 @@ def search_files(directory: str = ".", pattern: str = "*", text_query: str = "")
     return "\n".join(matches) if matches else "No matching files found."
 
 
+def move_path(source: str, destination: str) -> str:
+    """Move or rename a file or folder safely inside allowed directories."""
+    src = Path(source).expanduser().resolve()
+    dst = Path(destination).expanduser().resolve()
+    if src in PROTECTED_FILES or dst in PROTECTED_FILES:
+        return f"BLOCKED: {src.name} is a protected file and cannot be moved."
+    if not _is_allowed(src) or not _is_allowed(dst):
+        return "Access denied: source or destination is outside ALLOWED_DIRS."
+    if not src.exists():
+        return f"Source not found: {src}"
+
+    if dst.is_dir():
+        final_dst = dst / src.name
+    else:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        final_dst = dst
+
+    shutil.move(str(src), str(final_dst))
+    return f"Moved '{src}' to '{final_dst}'."
+
+
 def register_file_tools(registry: ToolRegistry) -> None:
     registry.register(
         name="list_files",
@@ -221,4 +242,18 @@ def register_file_tools(registry: ToolRegistry) -> None:
         },
         func=write_docx_file,
         risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="move_path",
+        description="Move or rename a file or folder from source to destination (asks confirmation).",
+        parameters={
+            "type": "object",
+            "properties": {
+                "source": {"type": "string", "description": "Existing file or folder path"},
+                "destination": {"type": "string", "description": "Target folder or new file/folder path"},
+            },
+            "required": ["source", "destination"],
+        },
+        func=move_path,
+        risk=RiskLevel.CONFIRM,
     )
