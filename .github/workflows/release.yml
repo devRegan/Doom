@@ -69,6 +69,7 @@ jobs:
             dist/AppDir "dist/Doom-${VERSION}-x86_64.AppImage"
       - name: Prepare release files
         run: |
+          VERSION="$(git describe --tags --abbrev=0 | sed 's/^v//')"
           mkdir -p release-assets
           cp dist/*.deb "dist/Doom-${VERSION}-x86_64.AppImage" release-assets/
           cd release-assets

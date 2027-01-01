@@ -1,5 +1,5 @@
 pkgname=doom-companion-bin
-pkgver=0.1.3
+pkgver=0.1.4
 pkgrel=1
 pkgdesc="Floating AI desktop companion"
 arch=('x86_64')
