@@ -62,17 +62,17 @@ jobs:
           install -m 644 assets/doom.svg dist/AppDir/usr/share/icons/hicolor/scalable/apps/doom.svg
           ln -s usr/share/applications/doom.desktop dist/AppDir/doom.desktop
           ln -s usr/share/icons/hicolor/scalable/apps/doom.svg dist/AppDir/doom.svg
-          curl -L --fail -o dist/appimagetool.AppImage \
+          curl -L --fail -o /tmp/appimagetool-x86_64.AppImage \
             https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x dist/appimagetool.AppImage
-          ARCH=x86_64 ./dist/appimagetool.AppImage --appimage-extract-and-run \
+          chmod +x /tmp/appimagetool-x86_64.AppImage
+          ARCH=x86_64 /tmp/appimagetool-x86_64.AppImage --appimage-extract-and-run \
             dist/AppDir "dist/Doom-${VERSION}-x86_64.AppImage"
       - name: Prepare release files
         run: |
           mkdir -p release-assets
-          cp dist/*.deb dist/*.AppImage release-assets/
+          cp dist/*.deb "dist/Doom-${VERSION}-x86_64.AppImage" release-assets/
           cd release-assets
-          sha256sum *.deb *.AppImage > SHA256SUMS
+          sha256sum *.deb "Doom-${VERSION}-x86_64.AppImage" > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: linux-release
