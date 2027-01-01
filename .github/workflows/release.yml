@@ -28,6 +28,20 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build Doom executable
         run: pyinstaller --clean --noconfirm doom.spec
+      - name: Smoke-test Doom executable
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          log="$(mktemp)"
+          set +e
+          timeout --signal=TERM --kill-after=5s 15s dist/Doom >"$log" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 124 ]; then
+            cat "$log"
+            exit 1
+          fi
+          rm -f "$log"
       - name: Build Debian package and AppImage
         run: |
           VERSION="$(git describe --tags --abbrev=0 | sed 's/^v//')"
@@ -75,6 +89,22 @@ jobs:
         run: python -m pip install -r requirements.txt pyinstaller
       - name: Build Doom executable
         run: pyinstaller --clean --noconfirm doom.spec
+      - name: Smoke-test Doom executable
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $process = Start-Process -FilePath "$PWD/dist/Doom.exe" -PassThru
+          try {
+            Start-Sleep -Seconds 20
+            if ($process.HasExited) {
+              throw "Doom.exe exited during startup (exit code $($process.ExitCode))."
+            }
+          }
+          finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
       - name: Prepare release files
         shell: pwsh
         run: |

@@ -110,7 +110,7 @@ Tagged GitHub releases publish prebuilt downloads for Windows x64 (`.exe`), Debi
 - Arch Linux: `packaging/arch/PKGBUILD` is an AUR starting recipe. It must be updated with the actual release version and verified checksums, then published to the AUR before `paru`/`yay` can install it. After publication, the command will be `paru -S doom-companion-bin` or `yay -S doom-companion-bin`. This project does not currently publish an AUR package.
 - Windows: download `Doom-windows-x64.exe`. It is not code-signed, so Windows SmartScreen may show a warning. Verify the downloaded file against the release checksum.
 
-To publish installers, push a version tag such as `v0.1.1`; the release workflow builds and attaches the assets. Initial releases should be tested on clean target machines before broad distribution.
+To publish installers, push a version tag such as `v0.1.2`; the release workflow runs the test suite, smoke-tests the Linux and Windows applications, builds the packages, and attaches the assets. Release builds should still be tested on clean target machines before broad distribution.
 
 ## Configuration and safety
 
