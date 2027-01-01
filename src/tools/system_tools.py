@@ -18,7 +18,7 @@ from src.config import LOGS_DIR, load_settings
 
 # Patterns for obviously destructive shell commands that are always blocked.
 _BLOCKED_PATTERNS = [
-    re.compile(r"\brm\s+-[^\s]*r[^\s]*f[^\s]*\s+/(\s|$|\*)"),
+    re.compile(r"\brm\b[^;&|\n]*\s/(?:\s|$|\*)"),
     re.compile(r"\brm\s+-rf\s+~"),
     re.compile(r"\bmkfs\b"),
     re.compile(r"\bdd\s+if="),

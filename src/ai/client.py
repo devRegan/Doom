@@ -9,7 +9,7 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from openai import APIConnectionError, APIStatusError, AuthenticationError, OpenAI, RateLimitError
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, Qt, QThread, Signal
@@ -149,12 +149,42 @@ class AIWorker(QThread):
         self._stop_flag = False
         self._confirm_event = threading.Event()
         self._confirm_result = False
+        self._stream_lock = threading.Lock()
+        self._active_stream: Any = None
 
     def stop(self) -> None:
         """Request early cancellation of the current AI task."""
         self._stop_flag = True
         self._confirm_result = False
         self._confirm_event.set()
+        with self._stream_lock:
+            stream = self._active_stream
+            self._active_stream = None
+        self._close_stream(stream)
+
+    @staticmethod
+    def _close_stream(stream: Any) -> None:
+        close = getattr(stream, "close", None)
+        if not callable(close):
+            return
+        try:
+            close()
+        except Exception:
+            _LOGGER.warning("Could not close the active AI response stream.", exc_info=True)
+
+    def _iterate_stream(self, stream: Any) -> Iterator[Any]:
+        with self._stream_lock:
+            self._active_stream = stream
+        try:
+            if not self._stop_flag:
+                yield from stream
+        finally:
+            with self._stream_lock:
+                should_close = self._active_stream is stream
+                if should_close:
+                    self._active_stream = None
+            if should_close:
+                self._close_stream(stream)
 
     def provide_confirmation(self, approved: bool) -> None:
         """Called by the UI thread with the user's Yes/No decision."""
@@ -197,6 +227,15 @@ class AIWorker(QThread):
             return str(func(**args))
         except Exception as tool_exc:
             return f"Tool '{tool_name}' error: {tool_exc}"
+
+    def _report_error(self, message: str) -> None:
+        self.history = sanitize_history(self.history)
+        if self._stop_flag:
+            self.state_changed.emit("idle")
+            self.finished_reply.emit("Stopped.")
+        else:
+            self.state_changed.emit("error")
+            self.error_occurred.emit(message)
 
     @staticmethod
     def _draw_coord_grid(img: QImage) -> QImage:
@@ -305,7 +344,7 @@ class AIWorker(QThread):
         streaming_talk = False
         pending_parts: list[str] = []
 
-        for chunk in stream:
+        for chunk in self._iterate_stream(stream):
             if self._stop_flag:
                 break
             if not getattr(chunk, "choices", None):
@@ -537,25 +576,15 @@ class AIWorker(QThread):
             self.finished_reply.emit("Reached the maximum tool steps for this request.")
 
         except AuthenticationError:
-            self.history = sanitize_history(self.history)
-            self.state_changed.emit("error")
-            self.error_occurred.emit(
+            self._report_error(
                 "Authentication failed (invalid or unsupported API key). "
                 "Check API_KEY and BASE_URL in .env."
             )
         except RateLimitError:
-            self.history = sanitize_history(self.history)
-            self.state_changed.emit("error")
-            self.error_occurred.emit("Rate limit reached. Please wait a moment and try again.")
+            self._report_error("Rate limit reached. Please wait a moment and try again.")
         except APIConnectionError:
-            self.history = sanitize_history(self.history)
-            self.state_changed.emit("error")
-            self.error_occurred.emit("Could not connect to the AI API. Check your internet connection.")
+            self._report_error("Could not connect to the AI API. Check your internet connection.")
         except APIStatusError as exc:
-            self.history = sanitize_history(self.history)
-            self.state_changed.emit("error")
-            self.error_occurred.emit(f"API error ({exc.status_code}): {exc.message}")
+            self._report_error(f"API error ({exc.status_code}): {exc.message}")
         except Exception as exc:
-            self.history = sanitize_history(self.history)
-            self.state_changed.emit("error")
-            self.error_occurred.emit(f"Unexpected error: {exc}")
+            self._report_error(f"Unexpected error: {exc}")

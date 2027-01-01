@@ -443,6 +443,8 @@ def click_screen(
 
 def scroll_screen(amount: int, x: int | None = None, y: int | None = None) -> str:
     """Scroll the mouse wheel vertically (positive=up, negative=down), optionally at (x, y)."""
+    if (x is None) != (y is None):
+        return "Both x and y coordinates are required to position the scroll."
     if not _has_mouse_backend():
         return "No supported mouse input backend is available (XTest or ydotool)."
     if x is not None and y is not None:

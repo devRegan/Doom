@@ -82,6 +82,7 @@ from src.tools.file_tools import (
     write_pdf_file,
 )
 from src.tools.input_tools import click_screen, drag_screen, move_cursor, scroll_screen
+from src.tools.media_audio_tools import set_volume
 from src.tools.system_tools import (
     get_current_time,
     get_permission_status,
@@ -211,7 +212,13 @@ class DoomTests(unittest.TestCase):
         self.assertNotIn(str((PROJECT_ROOT / ".env").resolve()), search_res.splitlines())
 
     def test_destructive_terminal_commands_blocked(self) -> None:
+        from unittest.mock import patch
+
         self.assertIn("BLOCKED", run_terminal_command("rm -rf /"))
+        with patch("src.tools.system_tools.subprocess.Popen") as popen_mock:
+            self.assertIn("BLOCKED", run_terminal_command("rm -r -f /"))
+            self.assertIn("BLOCKED", run_command_in_terminal("rm --recursive --force /"))
+            popen_mock.assert_not_called()
         self.assertIn("sudo", run_terminal_command("sudo pacman -Syu").lower())
         self.assertIn("BLOCKED", run_command_in_terminal("reboot"))
         self.assertIn("BLOCKED", run_terminal_command("ydotool click 0x40"))
@@ -663,6 +670,7 @@ class DoomTests(unittest.TestCase):
             self.assertEqual(modifier_commands[1], ["ydotool", "key", "29:1"])
             self.assertEqual(modifier_commands[2], ["ydotool", "click", "0xC0"])
             self.assertEqual(modifier_commands[3], ["ydotool", "key", "29:0"])
+            self.assertIn("Both x and y", scroll_screen(1, x=10))
             self.assertIn("Scrolled down by 5", scroll_screen(-5))
             drag_res = drag_screen(100, 100, 500, 500)
             self.assertIn("Dragged from (100, 100) to (500, 500)", drag_res)
@@ -798,6 +806,39 @@ class DoomTests(unittest.TestCase):
             self.assertFalse(src_file.exists())
             self.assertTrue((dest_dir / "a.txt").is_file())
 
+    def test_file_moves_do_not_overwrite_or_bypass_protected_files(self) -> None:
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.txt"
+            destination = root / "destination.txt"
+            source.write_text("source data", encoding="utf-8")
+            destination.write_text("keep this data", encoding="utf-8")
+
+            protected_dir = root / "private"
+            protected_dir.mkdir()
+            protected_file = protected_dir / ".env"
+            protected_file.write_text("PRIVATE=value", encoding="utf-8")
+            settings = Settings(
+                api_key="test",
+                base_url="http://localhost",
+                model="test",
+                allowed_dirs=[root],
+            )
+            with (
+                patch("src.tools.file_tools.load_settings", return_value=settings),
+                patch("src.tools.file_tools.PROTECTED_FILES", {protected_file}),
+            ):
+                self.assertIn("already exists", move_path(str(source), str(destination)))
+                self.assertEqual(source.read_text(encoding="utf-8"), "source data")
+                self.assertEqual(destination.read_text(encoding="utf-8"), "keep this data")
+                self.assertIn("BLOCKED", move_path(str(protected_dir), str(root / "moved")))
+                self.assertIn("BLOCKED", copy_path(str(protected_dir), str(root / "copied")))
+                self.assertIn("BLOCKED", trash_path(str(protected_dir)))
+                self.assertTrue(protected_file.is_file())
+
     def test_file_finder_is_bounded_to_authorized_roots(self) -> None:
         import tempfile
         from unittest.mock import patch
@@ -880,6 +921,32 @@ class DoomTests(unittest.TestCase):
             res = open_url("https://example.com")
             self.assertIn("xdg-open", res)
             self.assertEqual(popen_mock.call_args[0][0][0], "xdg-open")
+
+    def test_volume_tool_rejects_unknown_or_incomplete_actions(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        with (
+            patch("src.tools.media_audio_tools.shutil.which", return_value="/usr/bin/wpctl"),
+            patch("src.tools.media_audio_tools.subprocess.run") as run_mock,
+        ):
+            self.assertIn("Unknown volume action", set_volume("unexpected"))
+            self.assertIn("percentage is required", set_volume("set"))
+            self.assertIn("between 1 and 100", set_volume("up", -10))
+            run_mock.assert_not_called()
+
+        with (
+            patch("src.tools.media_audio_tools.shutil.which", return_value="/usr/bin/wpctl"),
+            patch(
+                "src.tools.media_audio_tools.subprocess.run",
+                side_effect=[None, SimpleNamespace(stdout="Volume: 0.70")],
+            ) as run_mock,
+        ):
+            self.assertEqual(set_volume("set", 70), "Volume: 0.70")
+            self.assertEqual(
+                run_mock.call_args_list[0].args[0],
+                ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "70%"],
+            )
 
     def test_write_docx_file_and_create_drawing(self) -> None:
         import tempfile
@@ -1104,6 +1171,55 @@ class DoomTests(unittest.TestCase):
         self.assertEqual(g_tcs[0]["function"]["name"], "open_app")
         self.assertEqual(g_tcs[1]["function"]["name"], "open_url")
         self.assertEqual(g_tcs[0]["extra_content"]["google"]["thought_signature"], "sig1")
+
+    def test_stopping_worker_closes_active_stream(self) -> None:
+        import threading
+        from unittest.mock import MagicMock, patch
+
+        class BlockingStream:
+            def __init__(self) -> None:
+                self.started = threading.Event()
+                self.released = threading.Event()
+                self.closed = False
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                self.started.set()
+                self.released.wait()
+                if self.closed:
+                    raise RuntimeError("response stream closed")
+                return None
+
+            def close(self) -> None:
+                self.closed = True
+                self.released.set()
+
+        settings = Settings(api_key="test", base_url="http://localhost", model="test", allowed_dirs=[PROJECT_ROOT])
+        worker = AIWorker(settings, build_default_registry(), [], "hi")
+        stream = BlockingStream()
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.return_value = stream
+        replies: list[str] = []
+        errors: list[str] = []
+        completed = threading.Event()
+        worker.finished_reply.connect(lambda reply: (replies.append(reply), completed.set()))
+        worker.error_occurred.connect(errors.append)
+        worker_thread = threading.Thread(target=worker.run)
+
+        with patch("src.ai.client.OpenAI", return_value=mock_client):
+            worker_thread.start()
+            self.assertTrue(stream.started.wait(1))
+            worker.stop()
+            worker_thread.join(1)
+        QApplication.processEvents()
+        self.assertTrue(completed.wait(1))
+
+        self.assertFalse(worker_thread.is_alive())
+        self.assertTrue(stream.closed)
+        self.assertEqual(replies, ["Stopped."])
+        self.assertEqual(errors, [])
 
     def test_companion_window_ui_branding_and_chat(self) -> None:
         from unittest.mock import patch

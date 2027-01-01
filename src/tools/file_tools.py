@@ -21,6 +21,13 @@ def _is_allowed(path: Path) -> bool:
     return path_is_within_allowed_dirs(path, settings.allowed_dirs)
 
 
+def _contains_protected_file(path: Path) -> bool:
+    return any(
+        path == protected or path in protected.parents
+        for protected in PROTECTED_FILES
+    )
+
+
 _SKIP_SEARCH_DIRS = {
     ".git",
     ".venv",
@@ -344,8 +351,8 @@ def move_path(source: str, destination: str) -> str:
     """Move or rename a file or folder safely inside allowed directories."""
     src = Path(source).expanduser().resolve()
     dst = Path(destination).expanduser().resolve()
-    if src in PROTECTED_FILES or dst in PROTECTED_FILES:
-        return f"BLOCKED: {src.name} is a protected file and cannot be moved."
+    if _contains_protected_file(src):
+        return "BLOCKED: The source contains a protected configuration file."
     if not _is_allowed(src) or not _is_allowed(dst):
         return "Access denied: source or destination is outside ALLOWED_DIRS."
     if not src.exists():
@@ -354,9 +361,18 @@ def move_path(source: str, destination: str) -> str:
     if dst.is_dir():
         final_dst = dst / src.name
     else:
-        dst.parent.mkdir(parents=True, exist_ok=True)
         final_dst = dst
 
+    if _contains_protected_file(final_dst):
+        return "BLOCKED: The destination is a protected configuration path."
+    if final_dst == src:
+        return "Source and destination are the same; nothing was moved."
+    if src.is_dir() and src in final_dst.parents:
+        return "Cannot move a directory into itself."
+    if final_dst.exists():
+        return f"Destination already exists; nothing was overwritten: {final_dst}"
+
+    final_dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(final_dst))
     return f"Moved '{src}' to '{final_dst}'."
 
@@ -365,14 +381,16 @@ def copy_path(source: str, destination: str) -> str:
     """Copy a file or directory inside allowed roots without overwriting existing data."""
     src = Path(source).expanduser().resolve()
     dst = Path(destination).expanduser().resolve()
-    if src in PROTECTED_FILES or dst in PROTECTED_FILES:
-        return "BLOCKED: protected configuration files cannot be copied."
+    if _contains_protected_file(src):
+        return "BLOCKED: The source contains a protected configuration file."
     if not _is_allowed(src) or not _is_allowed(dst):
         return "Access denied: source or destination is outside ALLOWED_DIRS."
     if not src.exists():
         return f"Source not found: {src}"
 
     final_dst = dst / src.name if dst.is_dir() else dst
+    if _contains_protected_file(final_dst):
+        return "BLOCKED: The destination is a protected configuration path."
     if final_dst.exists():
         return f"Destination already exists; nothing was overwritten: {final_dst}"
     if src.is_dir() and (final_dst == src or src in final_dst.parents):
@@ -399,8 +417,8 @@ def create_directory(path: str) -> str:
 def trash_path(path: str) -> str:
     """Move a file or folder to the desktop trash rather than permanently deleting it."""
     target = Path(path).expanduser().resolve()
-    if target in PROTECTED_FILES:
-        return f"BLOCKED: {target.name} is protected and cannot be moved to trash."
+    if _contains_protected_file(target):
+        return "BLOCKED: This path contains a protected configuration file."
     if not _is_allowed(target):
         return f"Access denied: {target} is outside ALLOWED_DIRS."
     if not target.exists():

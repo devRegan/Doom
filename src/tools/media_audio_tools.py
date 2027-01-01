@@ -13,10 +13,16 @@ def set_volume(action: str = "get", level: int | None = None) -> str:
 
     action: 'get', 'set', 'up', 'down', 'mute', 'unmute', 'toggle_mute'
     """
+    act = action.strip().lower()
+    if act not in {"get", "set", "up", "down", "mute", "unmute", "toggle_mute"}:
+        return f"Unknown volume action '{action}'. Use: get, set, up, down, mute, unmute, toggle_mute."
+    if act == "set" and level is None:
+        return "A percentage is required when setting the volume."
+    if act in {"up", "down"} and level is not None and not 1 <= int(level) <= 100:
+        return "Volume adjustment steps must be between 1 and 100 percent."
     if not shutil.which("wpctl"):
         return "wpctl is not installed."
 
-    act = action.strip().lower()
     sink = "@DEFAULT_AUDIO_SINK@"
     try:
         if act == "set" and level is not None:
@@ -35,7 +41,13 @@ def set_volume(action: str = "get", level: int | None = None) -> str:
         elif act == "toggle_mute":
             subprocess.run(["wpctl", "set-mute", sink, "toggle"], check=True, timeout=5)
 
-        out = subprocess.run(["wpctl", "get-volume", sink], capture_output=True, text=True, timeout=5)
+        out = subprocess.run(
+            ["wpctl", "get-volume", sink],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
         return out.stdout.strip() or "Volume updated."
     except Exception as exc:
         return f"Volume control failed: {exc}"
