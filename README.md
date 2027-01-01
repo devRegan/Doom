@@ -5,6 +5,7 @@ A floating Linux desktop AI companion built with PySide6 and an OpenAI-compatibl
 ## Features
 
 - Animated companion with idle, curious, thinking, excited, walking, and sleep states.
+- Choose Doom's default robot or one of 10 illustrated companions; custom companions use native Qt SVG rendering with character-specific body-part animations and expressions, plus their own greeting and AI response style. Their standalone artwork lives in `assets/characters/`.
 - Right-click the companion for screen summaries, suggestions, memory, settings, and controls.
 - `Ctrl+Super+L` opens chat and focuses the prompt; `Esc` closes the chat panel.
 - Tray controls for safe mode, autonomous walking, memory, and visibility.

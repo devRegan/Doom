@@ -1,0 +1,166 @@
+<svg width="330" height="340" viewBox="0 0 330 340" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <radialGradient id="sqAura" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#D97706" stop-opacity="0.22" />
+          <stop offset="60%" stop-color="#F59E0B" stop-opacity="0.08" />
+          <stop offset="100%" stop-color="#151210" stop-opacity="0" />
+        </radialGradient>
+        <linearGradient id="sqFur" x1="20%" y1="0%" x2="80%" y2="100%">
+          <stop offset="0%" stop-color="#D97706" />
+          <stop offset="55%" stop-color="#B45309" />
+          <stop offset="100%" stop-color="#78350F" />
+        </linearGradient>
+        <linearGradient id="sqCream" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FEF3C7" />
+          <stop offset="100%" stop-color="#FDE68A" />
+        </linearGradient>
+        <linearGradient id="sqPaw" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#78350F" />
+          <stop offset="100%" stop-color="#451A03" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="165" cy="168" r="132" fill="url(#sqAura)" />
+      <ellipse id="sq-shadow" cx="165" cy="308" rx="54" ry="10" fill="#000000" opacity="0.45" style="transform-box: fill-box; transform-origin: center;" />
+
+      <g id="sq-body" style="transform-box: fill-box; transform-origin: center;">
+        <!-- GIANT CURLED FLUFFY TAIL -->
+        <g id="sq-tail" style="transform-box: fill-box; transform-origin: 0% 85%;">
+          <path d="M180 232 C240 232 284 188 282 126 C280 80 242 64 218 88 C202 104 214 134 232 132 C240 130 240 156 218 176 C204 190 190 202 178 210 Z" fill="url(#sqFur)" stroke="#451A03" stroke-width="2.6" stroke-linejoin="round" />
+          <path d="M230 92 C250 82 266 102 266 128 C266 154 252 184 224 202" stroke="#FDE68A" stroke-width="6" stroke-linecap="round" opacity="0.45" fill="none" />
+        </g>
+
+        <!-- LEFT LEG & PAW -->
+        <g id="sq-leg-left" style="transform-box: fill-box; transform-origin: 50% 0%;">
+          <rect x="128" y="236" width="18" height="28" rx="9" fill="url(#sqFur)" stroke="#451A03" stroke-width="2.5" />
+          <ellipse cx="134" cy="272" rx="17" ry="10.5" fill="url(#sqPaw)" stroke="#451A03" stroke-width="2.5" />
+          <circle cx="126" cy="272" r="2.4" fill="#FDE68A" />
+          <circle cx="133" cy="270" r="2.4" fill="#FDE68A" />
+          <circle cx="140" cy="272" r="2.4" fill="#FDE68A" />
+        </g>
+
+        <!-- RIGHT LEG & PAW -->
+        <g id="sq-leg-right" style="transform-box: fill-box; transform-origin: 50% 0%;">
+          <rect x="178" y="236" width="18" height="28" rx="9" fill="url(#sqFur)" stroke="#451A03" stroke-width="2.5" />
+          <ellipse cx="190" cy="272" rx="17" ry="10.5" fill="url(#sqPaw)" stroke="#451A03" stroke-width="2.5" />
+          <circle cx="184" cy="272" r="2.4" fill="#FDE68A" />
+          <circle cx="191" cy="270" r="2.4" fill="#FDE68A" />
+          <circle cx="198" cy="272" r="2.4" fill="#FDE68A" />
+        </g>
+
+        <!-- LEFT ARM & PAW -->
+        <g id="sq-arm-left" style="transform-box: fill-box; transform-origin: 90% 10%;">
+          <path d="M112 182 C92 190 78 208 74 224" stroke="#451A03" stroke-width="19" stroke-linecap="round" />
+          <path d="M112 182 C92 190 78 208 74 224" stroke="url(#sqFur)" stroke-width="14" stroke-linecap="round" />
+          <g transform="translate(60, 218)">
+            <ellipse cx="12" cy="12" rx="11.5" ry="10.5" fill="url(#sqPaw)" stroke="#451A03" stroke-width="2" />
+            <circle cx="19" cy="6" r="4" fill="url(#sqPaw)" stroke="#451A03" stroke-width="1.5" />
+            <circle cx="12" cy="14" r="4" fill="#FDE68A" opacity="0.85" />
+          </g>
+        </g>
+
+        <!-- RIGHT ARM & PAW -->
+        <g id="sq-arm-right" style="transform-box: fill-box; transform-origin: 10% 10%;">
+          <path d="M210 182 C230 190 244 208 248 224" stroke="#451A03" stroke-width="19" stroke-linecap="round" />
+          <path d="M210 182 C230 190 244 208 248 224" stroke="url(#sqFur)" stroke-width="14" stroke-linecap="round" />
+          <g transform="translate(238, 218)">
+            <ellipse cx="12" cy="12" rx="11.5" ry="10.5" fill="url(#sqPaw)" stroke="#451A03" stroke-width="2" />
+            <circle cx="5" cy="6" r="4" fill="url(#sqPaw)" stroke="#451A03" stroke-width="1.5" />
+            <circle cx="12" cy="14" r="4" fill="#FDE68A" opacity="0.85" />
+          </g>
+        </g>
+
+        <!-- TORSO & CREAM BELLY -->
+        <path d="M112 168 C106 198 108 246 161 246 C214 246 216 198 210 168 Z" fill="url(#sqFur)" stroke="#451A03" stroke-width="2.8" />
+        <ellipse cx="161" cy="210" rx="31" ry="27" fill="url(#sqCream)" />
+
+        <!-- ACORN NECK CHARM -->
+        <path d="M112 164 Q161 180 210 164" stroke="#15803D" stroke-width="5" stroke-linecap="round" fill="none" />
+        <ellipse cx="161" cy="183" rx="7" ry="8" fill="#D97706" stroke="#451A03" stroke-width="2" />
+        <path d="M153 179 Q161 172 169 179 Z" fill="#78350F" stroke="#451A03" stroke-width="2" stroke-linejoin="round" />
+        <line x1="161" y1="172" x2="161" y2="176" stroke="#451A03" stroke-width="2" stroke-linecap="round" />
+
+        <!-- TUFTED SQUIRREL EARS -->
+        <g id="sq-ear-left" style="transform-box: fill-box; transform-origin: 80% 80%;">
+          <path d="M96 86 L92 38 C92 32 100 30 106 38 L132 62 Z" fill="url(#sqFur)" stroke="#451A03" stroke-width="2.6" stroke-linejoin="round" />
+          <path d="M96 34 L90 22 M98 34 L98 20 M102 36 L106 24" stroke="#451A03" stroke-width="2.4" stroke-linecap="round" />
+          <path d="M100 78 L98 46 L120 64 Z" fill="url(#sqCream)" />
+        </g>
+        <g id="sq-ear-right" style="transform-box: fill-box; transform-origin: 20% 80%;">
+          <path d="M226 86 L230 38 C230 32 222 30 216 38 L190 62 Z" fill="url(#sqFur)" stroke="#451A03" stroke-width="2.6" stroke-linejoin="round" />
+          <path d="M226 34 L232 22 M224 34 L224 20 M220 36 L216 24" stroke="#451A03" stroke-width="2.4" stroke-linecap="round" />
+          <path d="M222 78 L224 46 L202 64 Z" fill="url(#sqCream)" />
+        </g>
+
+        <!-- CHUBBY-CHEEKED SQUIRREL HEAD -->
+        <path d="M84 112 C84 68 116 52 161 52 C206 52 238 68 238 112 C238 148 208 168 161 168 C114 168 84 148 84 112 Z" fill="url(#sqFur)" stroke="#451A03" stroke-width="2.8" />
+        <!-- Puffy Cream Cheeks -->
+        <ellipse cx="116" cy="134" rx="22" ry="17" fill="url(#sqCream)" />
+        <ellipse cx="206" cy="134" rx="22" ry="17" fill="url(#sqCream)" />
+        <ellipse cx="161" cy="136" rx="28" ry="18" fill="url(#sqCream)" />
+
+        <!-- Button Nose -->
+        <ellipse cx="161" cy="124" rx="6.5" ry="4.5" fill="#451A03" />
+        <ellipse cx="159.5" cy="122.5" rx="2" ry="1.2" fill="#FFFFFF" opacity="0.6" />
+
+        <!-- 6 INTERACTIVE FACIAL EXPRESSIONS -->
+        <g id="face-happy">
+          <g class="sq-eye-blink" style="transform-box: fill-box; transform-origin: center;">
+            <ellipse cx="128" cy="106" rx="9.5" ry="11.5" fill="#1E1B4B" />
+            <circle cx="125" cy="101.5" r="3.6" fill="#FFFFFF" />
+            <circle cx="131.5" cy="110" r="1.8" fill="#FFFFFF" />
+            <ellipse cx="194" cy="106" rx="9.5" ry="11.5" fill="#1E1B4B" />
+            <circle cx="191" cy="101.5" r="3.6" fill="#FFFFFF" />
+            <circle cx="197.5" cy="110" r="1.8" fill="#FFFFFF" />
+          </g>
+          <ellipse cx="105" cy="124" rx="7.5" ry="4" fill="#FB7185" opacity="0.6" />
+          <ellipse cx="217" cy="124" rx="7.5" ry="4" fill="#FB7185" opacity="0.6" />
+          <!-- Cute Buck-Tooth Happy Smile -->
+          <rect x="157" y="134" width="8" height="6" rx="1.5" fill="#FFFFFF" stroke="#451A03" stroke-width="1.5" />
+          <path d="M149 132 Q155 139 161 132 Q167 139 173 132" stroke="#451A03" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+        </g>
+
+        <g id="face-idle" hidden="hidden">
+          <g class="sq-eye-blink" style="transform-box: fill-box; transform-origin: center;">
+            <ellipse cx="128" cy="106" rx="9" ry="10.5" fill="#1E1B4B" />
+            <circle cx="125.5" cy="102" r="3.3" fill="#FFFFFF" />
+            <ellipse cx="194" cy="106" rx="9" ry="10.5" fill="#1E1B4B" />
+            <circle cx="191.5" cy="102" r="3.3" fill="#FFFFFF" />
+          </g>
+          <path d="M153 134 Q161 137 169 134" stroke="#451A03" stroke-width="2.8" stroke-linecap="round" fill="none" />
+        </g>
+
+        <g id="face-walking" hidden="hidden">
+          <ellipse cx="130" cy="106" rx="8.8" ry="10" fill="#1E1B4B" />
+          <circle cx="133" cy="102" r="3.1" fill="#FFFFFF" />
+          <ellipse cx="196" cy="106" rx="8.8" ry="10" fill="#1E1B4B" />
+          <circle cx="199" cy="102" r="3.1" fill="#FFFFFF" />
+          <circle cx="161" cy="135" r="3.5" fill="#451A03" />
+        </g>
+
+        <g id="face-working" hidden="hidden">
+          <path d="M116 97 L140 103" stroke="#451A03" stroke-width="3.4" stroke-linecap="round" />
+          <path d="M206 97 L182 103" stroke="#451A03" stroke-width="3.4" stroke-linecap="round" />
+          <ellipse cx="128" cy="108" rx="8.5" ry="8" fill="#1E1B4B" />
+          <circle cx="126" cy="105" r="2.4" fill="#FFFFFF" />
+          <ellipse cx="194" cy="108" rx="8.5" ry="8" fill="#1E1B4B" />
+          <circle cx="192" cy="105" r="2.4" fill="#FFFFFF" />
+          <line x1="152" y1="135" x2="170" y2="135" stroke="#451A03" stroke-width="2.8" stroke-linecap="round" />
+        </g>
+
+        <g id="face-alert" hidden="hidden">
+          <circle cx="128" cy="105" r="11" fill="#1E1B4B" />
+          <circle cx="128" cy="105" r="4.4" fill="#FFFFFF" />
+          <circle cx="194" cy="105" r="11" fill="#1E1B4B" />
+          <circle cx="194" cy="105" r="4.4" fill="#FFFFFF" />
+          <ellipse cx="161" cy="136" rx="5" ry="6.5" fill="#451A03" />
+        </g>
+
+        <g id="face-sleep" hidden="hidden">
+          <path d="M117 108 Q128 115 139 108" stroke="#451A03" stroke-width="3.4" stroke-linecap="round" fill="none" />
+          <path d="M183 108 Q194 115 205 108" stroke="#451A03" stroke-width="3.4" stroke-linecap="round" fill="none" />
+          <path d="M155 135 Q161 139 167 135" stroke="#451A03" stroke-width="2.8" stroke-linecap="round" fill="none" />
+          <text x="210" y="76" fill="#FDE68A" font-weight="700" font-size="16" class="sq-zzz">z</text>
+        </g>
+      </g>
+    </svg>

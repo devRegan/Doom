@@ -32,6 +32,7 @@ from src.ai.database import (
     db_set_pref,
 )
 from src.ai.tools_registry import ToolRegistry
+from src.characters import CHARACTERS, DOOM_ROBOT_ID, get_character
 from src.config import Settings
 from src.tools.desktop_tools import init_clipboard_bridge
 from src.tools.system_tools import send_notification
@@ -140,6 +141,10 @@ class CompanionWindow(QWidget):
         init_clipboard_bridge()
 
         self._build_ui()
+        self.character_id = db_get_pref("character_id", DOOM_ROBOT_ID) or DOOM_ROBOT_ID
+        if not self.character.set_character(self.character_id):
+            self.character_id = DOOM_ROBOT_ID
+            self.character.set_character(self.character_id)
         self.character.set_reduced_motion(self._reduce_motion)
         self._build_tray()
         self._restore_or_position()
@@ -684,6 +689,17 @@ class CompanionWindow(QWidget):
     def _open_memory_dialog(self) -> None:
         MemoryDialog(self).exec()
 
+    def _select_character(self, character_id: str) -> None:
+        if not self.character.set_character(character_id):
+            return
+        self.character_id = character_id
+        db_set_pref("character_id", character_id)
+        self._show_temporary_bubble(
+            get_character(character_id).greeting,
+            state="waving",
+            duration_ms=5500,
+        )
+
     def _open_settings_dialog(self) -> None:
         dialog = SettingsDialog(self.settings, self)
         if dialog.exec() != SettingsDialog.DialogCode.Accepted:
@@ -723,7 +739,11 @@ class CompanionWindow(QWidget):
             self._toggle_chat(False)
 
     def _greet_on_startup(self) -> None:
-        self._show_temporary_bubble("Hi! 👋 I'm Doom, here whenever you need me.", state="waving", duration_ms=5500)
+        self._show_temporary_bubble(
+            get_character(self.character_id).greeting,
+            state="waving",
+            duration_ms=5500,
+        )
 
     def _check_reminders(self) -> None:
         due = db_pop_due_reminders()
@@ -795,6 +815,15 @@ class CompanionWindow(QWidget):
         clear_act = menu.addAction("Clear Chat")
         clear_act.triggered.connect(self._clear_chat)
 
+        character_menu = menu.addMenu("Character")
+        for profile in CHARACTERS:
+            character_action = character_menu.addAction(profile.name)
+            character_action.setCheckable(True)
+            character_action.setChecked(profile.id == self.character_id)
+            character_action.triggered.connect(
+                lambda checked=False, selected_id=profile.id: self._select_character(selected_id)
+            )
+
         menu.addSeparator()
         screen_act = menu.addAction("Screen summary")
         screen_act.setEnabled(self.worker is None)
@@ -862,7 +891,14 @@ class CompanionWindow(QWidget):
         self._inactivity_timer.start(90000)
 
         active_settings = replace(self.settings, auto_approve=not self._safe_mode)
-        self.worker = AIWorker(active_settings, self.registry, self.history, text, self)
+        self.worker = AIWorker(
+            active_settings,
+            self.registry,
+            self.history,
+            text,
+            self,
+            character_id=self.character_id,
+        )
         self.worker.state_changed.connect(self.character.set_state)
         self.worker.status_update.connect(self._on_status_update)
         self.worker.stream_started.connect(self._on_stream_started)

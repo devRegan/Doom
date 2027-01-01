@@ -1,0 +1,211 @@
+<svg width="330" height="340" viewBox="0 0 330 340" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <!-- Soft Warm Spirit Aura -->
+        <radialGradient id="spiritAura" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FB923C" stop-opacity="0.22" />
+          <stop offset="60%" stop-color="#2DD4BF" stop-opacity="0.08" />
+          <stop offset="100%" stop-color="#141218" stop-opacity="0" />
+        </radialGradient>
+
+        <!-- Warm Fox Fur Gradient -->
+        <linearGradient id="furMain" x1="20%" y1="0%" x2="80%" y2="100%">
+          <stop offset="0%" stop-color="#FB923C" />
+          <stop offset="55%" stop-color="#EA580C" />
+          <stop offset="100%" stop-color="#C2410C" />
+        </linearGradient>
+
+        <!-- Soft Cream Belly & Cheek Fur -->
+        <linearGradient id="furCream" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FFFBEB" />
+          <stop offset="100%" stop-color="#FDE68A" />
+        </linearGradient>
+
+        <!-- Deep Espresso-Plum Paws & Boots -->
+        <linearGradient id="pawDark" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#431407" />
+          <stop offset="100%" stop-color="#270D04" />
+        </linearGradient>
+
+        <!-- Teal Spirit Scarf -->
+        <linearGradient id="scarfGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#2DD4BF" />
+          <stop offset="100%" stop-color="#0F766E" />
+        </linearGradient>
+      </defs>
+
+      <!-- Warm Ambient Glow -->
+      <circle cx="165" cy="168" r="132" fill="url(#spiritAura)" />
+
+      <!-- Ground Shadow -->
+      <ellipse id="kori-shadow" cx="165" cy="308" rx="54" ry="10" fill="#000000" opacity="0.45" style="transform-box: fill-box; transform-origin: center;" />
+
+      <!-- MAIN CHARACTER BODY -->
+      <g id="kori-body" style="transform-box: fill-box; transform-origin: center;">
+
+        <!-- FLUFFY SWISHING TAIL -->
+        <g id="kori-tail" style="transform-box: fill-box; transform-origin: 0% 85%;">
+          <path d="M182 222 C226 220 264 190 268 148 C270 126 254 114 238 124 C222 134 218 164 196 186 Z" fill="url(#furMain)" stroke="#431407" stroke-width="2.5" stroke-linejoin="round" />
+          <!-- Cream Tail Tip -->
+          <path d="M250 122 C261 118 269 128 268 146 C266 156 260 165 252 172 C244 162 241 142 250 122 Z" fill="url(#furCream)" />
+        </g>
+
+        <!-- LEFT LEG & PAW -->
+        <g id="kori-leg-left" style="transform-box: fill-box; transform-origin: 50% 0%;">
+          <rect x="131" y="236" width="18" height="28" rx="9" fill="url(#furMain)" stroke="#431407" stroke-width="2.5" />
+          <!-- Cute Paw / Foot -->
+          <ellipse cx="137" cy="272" rx="16" ry="11" fill="url(#pawDark)" stroke="#431407" stroke-width="2.5" />
+          <!-- Toe Beans / Pads -->
+          <circle cx="129" cy="272" r="2.5" fill="#FDBA74" />
+          <circle cx="136" cy="270" r="2.5" fill="#FDBA74" />
+          <circle cx="143" cy="272" r="2.5" fill="#FDBA74" />
+        </g>
+
+        <!-- RIGHT LEG & PAW -->
+        <g id="kori-leg-right" style="transform-box: fill-box; transform-origin: 50% 0%;">
+          <rect x="181" y="236" width="18" height="28" rx="9" fill="url(#furMain)" stroke="#431407" stroke-width="2.5" />
+          <!-- Cute Paw / Foot -->
+          <ellipse cx="193" cy="272" rx="16" ry="11" fill="url(#pawDark)" stroke="#431407" stroke-width="2.5" />
+          <!-- Toe Beans / Pads -->
+          <circle cx="187" cy="272" r="2.5" fill="#FDBA74" />
+          <circle cx="194" cy="270" r="2.5" fill="#FDBA74" />
+          <circle cx="201" cy="272" r="2.5" fill="#FDBA74" />
+        </g>
+
+        <!-- LEFT ARM & EXPRESSIVE HAND/PAW -->
+        <g id="kori-arm-left" style="transform-box: fill-box; transform-origin: 90% 10%;">
+          <path d="M114 182 C94 190 80 208 76 224" stroke="#431407" stroke-width="20" stroke-linecap="round" />
+          <path d="M114 182 C94 190 80 208 76 224" stroke="url(#furMain)" stroke-width="15" stroke-linecap="round" />
+          <!-- Dark Paw Hand + Thumb + Fingers -->
+          <g transform="translate(62, 218)">
+            <ellipse cx="12" cy="12" rx="12" ry="11" fill="url(#pawDark)" stroke="#431407" stroke-width="2" />
+            <circle cx="20" cy="6" r="4.5" fill="url(#pawDark)" stroke="#431407" stroke-width="1.5" />
+            <circle cx="12" cy="14" r="4.5" fill="#FDBA74" opacity="0.85" />
+            <circle cx="6" cy="8" r="2" fill="#FDBA74" />
+            <circle cx="12" cy="6" r="2" fill="#FDBA74" />
+            <circle cx="17" cy="9" r="2" fill="#FDBA74" />
+          </g>
+        </g>
+
+        <!-- RIGHT ARM & EXPRESSIVE HAND/PAW -->
+        <g id="kori-arm-right" style="transform-box: fill-box; transform-origin: 10% 10%;">
+          <path d="M216 182 C236 190 250 208 254 224" stroke="#431407" stroke-width="20" stroke-linecap="round" />
+          <path d="M216 182 C236 190 250 208 254 224" stroke="url(#furMain)" stroke-width="15" stroke-linecap="round" />
+          <!-- Dark Paw Hand + Thumb + Fingers -->
+          <g transform="translate(244, 218)">
+            <ellipse cx="12" cy="12" rx="12" ry="11" fill="url(#pawDark)" stroke="#431407" stroke-width="2" />
+            <circle cx="4" cy="6" r="4.5" fill="url(#pawDark)" stroke="#431407" stroke-width="1.5" />
+            <circle cx="12" cy="14" r="4.5" fill="#FDBA74" opacity="0.85" />
+            <circle cx="7" cy="9" r="2" fill="#FDBA74" />
+            <circle cx="12" cy="6" r="2" fill="#FDBA74" />
+            <circle cx="18" cy="8" r="2" fill="#FDBA74" />
+          </g>
+        </g>
+
+        <!-- PLUSH TORSO & CREAM BELLY -->
+        <path d="M116 168 C110 198 112 246 165 246 C218 246 220 198 214 168 Z" fill="url(#furMain)" stroke="#431407" stroke-width="2.8" />
+        <!-- Cream Belly Patch -->
+        <ellipse cx="165" cy="210" rx="32" ry="28" fill="url(#furCream)" />
+
+        <!-- TEAL SPIRIT SCARF & GOLD BELL -->
+        <path d="M114 162 Q165 182 216 162 Q212 178 165 186 Q118 178 114 162 Z" fill="url(#scarfGrad)" stroke="#431407" stroke-width="2.4" stroke-linejoin="round" />
+        <!-- Scarf Tail -->
+        <path d="M188 174 L204 202 L188 206 L178 178 Z" fill="url(#scarfGrad)" stroke="#431407" stroke-width="2.2" stroke-linejoin="round" />
+        <!-- Glowing Gold Bell -->
+        <circle cx="165" cy="184" r="8" fill="#FACC15" stroke="#431407" stroke-width="2.2" />
+        <circle cx="163" cy="182" r="2" fill="#FEF9C3" />
+
+        <!-- BIG FOX EARS -->
+        <!-- Left Ear -->
+        <g id="kori-ear-left" style="transform-box: fill-box; transform-origin: 110px 76px;">
+          <path d="M90 88 L78 28 C76 20 84 16 92 22 L134 58 Z" fill="url(#furMain)" stroke="#431407" stroke-width="2.8" stroke-linejoin="round" />
+          <path d="M94 78 L86 38 L120 62 Z" fill="url(#furCream)" />
+        </g>
+        <!-- Right Ear -->
+        <g id="kori-ear-right" style="transform-box: fill-box; transform-origin: 220px 76px;">
+          <path d="M240 88 L252 28 C254 20 246 16 238 22 L196 58 Z" fill="url(#furMain)" stroke="#431407" stroke-width="2.8" stroke-linejoin="round" />
+          <path d="M236 78 L244 38 L210 62 Z" fill="url(#furCream)" />
+        </g>
+
+        <!-- ROUND FLUFFY HEAD -->
+        <path d="M84 108 C84 64 118 48 165 48 C212 48 246 64 246 108 C246 146 214 168 165 168 C116 168 84 146 84 108 Z" fill="url(#furMain)" stroke="#431407" stroke-width="2.8" />
+
+        <!-- Cream Cheek Tufts & Muzzle Mask -->
+        <path d="M88 118 C88 144 120 166 165 166 C210 166 242 144 242 118 C228 110 210 116 196 126 C184 112 146 112 134 126 C120 116 102 110 88 118 Z" fill="url(#furCream)" />
+        <!-- Cute Cream Eyebrow Spots -->
+        <ellipse cx="130" cy="84" rx="9" ry="4.5" fill="url(#furCream)" opacity="0.9" />
+        <ellipse cx="200" cy="84" rx="9" ry="4.5" fill="url(#furCream)" opacity="0.9" />
+
+        <!-- Button Nose -->
+        <ellipse cx="165" cy="124" rx="6.5" ry="4.5" fill="#431407" />
+        <ellipse cx="163.5" cy="122.5" rx="2" ry="1.2" fill="#FFFFFF" opacity="0.6" />
+
+        <!-- FACIAL EXPRESSIONS (6 Interactive States) -->
+        <!-- 1. HAPPY -->
+        <g id="face-happy">
+          <g class="kori-eye-blink" style="transform-box: fill-box; transform-origin: center;">
+            <ellipse cx="130" cy="105" rx="10" ry="12" fill="#1E1B4B" />
+            <circle cx="126.5" cy="100.5" r="3.8" fill="#FFFFFF" />
+            <circle cx="133.5" cy="109" r="1.8" fill="#FFFFFF" />
+            <ellipse cx="200" cy="105" rx="10" ry="12" fill="#1E1B4B" />
+            <circle cx="196.5" cy="100.5" r="3.8" fill="#FFFFFF" />
+            <circle cx="203.5" cy="109" r="1.8" fill="#FFFFFF" />
+          </g>
+          <!-- Rosy Cheeks -->
+          <ellipse cx="109" cy="122" rx="7.5" ry="4" fill="#FB7185" opacity="0.6" />
+          <ellipse cx="221" cy="122" rx="7.5" ry="4" fill="#FB7185" opacity="0.6" />
+          <!-- Happy ":3" Fox Smile -->
+          <path d="M153 132 Q159 139 165 132 Q171 139 177 132" stroke="#431407" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+        </g>
+
+        <!-- 2. IDLE / CURIOUS -->
+        <g id="face-idle" hidden="hidden">
+          <g class="kori-eye-blink" style="transform-box: fill-box; transform-origin: center;">
+            <ellipse cx="130" cy="105" rx="9.5" ry="11" fill="#1E1B4B" />
+            <circle cx="127" cy="101" r="3.5" fill="#FFFFFF" />
+            <ellipse cx="200" cy="105" rx="9.5" ry="11" fill="#1E1B4B" />
+            <circle cx="197" cy="101" r="3.5" fill="#FFFFFF" />
+          </g>
+          <ellipse cx="109" cy="122" rx="6.5" ry="3.5" fill="#FB7185" opacity="0.45" />
+          <ellipse cx="221" cy="122" rx="6.5" ry="3.5" fill="#FB7185" opacity="0.45" />
+          <path d="M157 134 Q165 137 173 134" stroke="#431407" stroke-width="3" stroke-linecap="round" fill="none" />
+        </g>
+
+        <!-- 3. WALKING -->
+        <g id="face-walking" hidden="hidden">
+          <ellipse cx="132" cy="105" rx="9" ry="10.5" fill="#1E1B4B" />
+          <circle cx="135" cy="101" r="3.2" fill="#FFFFFF" />
+          <ellipse cx="202" cy="105" rx="9" ry="10.5" fill="#1E1B4B" />
+          <circle cx="205" cy="101" r="3.2" fill="#FFFFFF" />
+          <circle cx="165" cy="135" r="3.5" fill="#431407" />
+        </g>
+
+        <!-- 4. WORKING / FOCUSED -->
+        <g id="face-working" hidden="hidden">
+          <path d="M118 96 L142 102" stroke="#431407" stroke-width="3.5" stroke-linecap="round" />
+          <path d="M212 96 L188 102" stroke="#431407" stroke-width="3.5" stroke-linecap="round" />
+          <ellipse cx="130" cy="107" rx="8.5" ry="8" fill="#1E1B4B" />
+          <circle cx="128" cy="104" r="2.5" fill="#FFFFFF" />
+          <ellipse cx="200" cy="107" rx="8.5" ry="8" fill="#1E1B4B" />
+          <circle cx="198" cy="104" r="2.5" fill="#FFFFFF" />
+          <line x1="156" y1="135" x2="174" y2="135" stroke="#431407" stroke-width="3" stroke-linecap="round" />
+        </g>
+
+        <!-- 5. ALERT / SURPRISED -->
+        <g id="face-alert" hidden="hidden">
+          <circle cx="130" cy="104" r="11.5" fill="#1E1B4B" />
+          <circle cx="130" cy="104" r="4.5" fill="#FFFFFF" />
+          <circle cx="200" cy="104" r="11.5" fill="#1E1B4B" />
+          <circle cx="200" cy="104" r="4.5" fill="#FFFFFF" />
+          <ellipse cx="165" cy="136" rx="5" ry="6.5" fill="#431407" />
+        </g>
+
+        <!-- 6. SLEEP -->
+        <g id="face-sleep" hidden="hidden">
+          <path d="M119 107 Q130 115 141 107" stroke="#431407" stroke-width="3.5" stroke-linecap="round" fill="none" />
+          <path d="M189 107 Q200 115 211 107" stroke="#431407" stroke-width="3.5" stroke-linecap="round" fill="none" />
+          <path d="M159 135 Q165 139 171 135" stroke="#431407" stroke-width="2.8" stroke-linecap="round" fill="none" />
+          <text x="216" y="76" fill="#FDE68A" font-weight="700" font-size="16" class="kori-zzz">z</text>
+        </g>
+
+      </g>
+    </svg>

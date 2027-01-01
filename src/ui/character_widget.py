@@ -1,11 +1,16 @@
-"""Animated desktop character widget with efficient procedural animation and optional assets."""
+"""Animated desktop character widget with procedural and native SVG companions."""
 
 from __future__ import annotations
 
+import copy
+import logging
 import math
 import random
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 
-from PySide6.QtCore import QElapsedTimer, Qt, QTimer, QPointF, QRectF, Signal
+from PySide6.QtCore import QByteArray, QElapsedTimer, Qt, QTimer, QPointF, QRectF, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -17,10 +22,14 @@ from PySide6.QtGui import (
     QRadialGradient,
     QBrush,
 )
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtSvgWidgets import QGraphicsSvgItem
+from PySide6.QtWidgets import QGraphicsScene, QLabel, QWidget
 
 from src.config import ASSETS_DIR
+from src.characters import CHARACTER_BY_ID, DOOM_ROBOT_ID, get_character
 
+_LOGGER = logging.getLogger(__name__)
 VALID_STATES = (
     "idle",
     "waving",
@@ -34,12 +43,128 @@ VALID_STATES = (
     "sleeping",
 )
 
+STATE_EXPRESSIONS = {
+    "idle": "idle",
+    "waving": "happy",
+    "walking": "walking",
+    "thinking": "working",
+    "talking": "working",
+    "happy": "happy",
+    "excited": "happy",
+    "curious": "alert",
+    "error": "alert",
+    "sleeping": "sleep",
+}
+
+CHARACTER_PART_IDS = {
+    "kori": {
+        "arm_left": "kori-arm-left",
+        "arm_right": "kori-arm-right",
+        "leg_left": "kori-leg-left",
+        "leg_right": "kori-leg-right",
+        "tail": "kori-tail",
+        "ear_left": "kori-ear-left",
+        "ear_right": "kori-ear-right",
+    },
+    "jellyfish": {
+        "arm_left": "jf-arm-left",
+        "arm_right": "jf-arm-right",
+        "leg_left": "jf-leg-left",
+        "leg_right": "jf-leg-right",
+    },
+    "moss_frog": {
+        "arm_left": "arm-l",
+        "arm_right": "arm-r",
+        "leg_left": "leg-l",
+        "leg_right": "leg-r",
+    },
+    "octopus": {
+        "arm_left": "octo-arm-left",
+        "arm_right": "octo-arm-right",
+        "leg_left": "octo-leg-left",
+        "leg_right": "octo-leg-right",
+    },
+    "owl_scholar": {
+        "arm_left": "arm-l",
+        "arm_right": "arm-r",
+        "leg_left": "leg-l",
+        "leg_right": "leg-r",
+        "wing": "slateWing",
+    },
+    "pufferfish": {
+        "arm_left": "pf-arm-left",
+        "arm_right": "pf-arm-right",
+        "leg_left": "pf-leg-left",
+        "leg_right": "pf-leg-right",
+    },
+    "red_panda": {
+        "arm_left": "rp-arm-left",
+        "arm_right": "rp-arm-right",
+        "leg_left": "rp-leg-left",
+        "leg_right": "rp-leg-right",
+        "tail": "rp-tail",
+        "ear_left": "rp-ear-left",
+        "ear_right": "rp-ear-right",
+    },
+    "seahorse": {
+        "arm_left": "sr-arm-left",
+        "arm_right": "sr-arm-right",
+        "leg_left": "sr-leg-left",
+        "leg_right": "sr-leg-right",
+        "tail": "sr-tail",
+    },
+    "shiba": {
+        "arm_left": "sh-arm-left",
+        "arm_right": "sh-arm-right",
+        "leg_left": "sh-leg-left",
+        "leg_right": "sh-leg-right",
+        "tail": "sh-tail",
+        "ear_left": "sh-ear-left",
+        "ear_right": "sh-ear-right",
+    },
+    "squirrel": {
+        "arm_left": "sq-arm-left",
+        "arm_right": "sq-arm-right",
+        "leg_left": "sq-leg-left",
+        "leg_right": "sq-leg-right",
+        "tail": "sq-tail",
+        "ear_left": "sq-ear-left",
+        "ear_right": "sq-ear-right",
+    },
+}
+
+
+@dataclass(frozen=True)
+class CharacterMotion:
+    bob: float
+    speed: float
+    walk_bob: float
+    arm: float
+    leg: float
+    tail: float
+    ear: float
+    phase: float
+
+
+MOTION_PROFILES = {
+    "kori": CharacterMotion(1.8, 1.7, 4.5, 11, 16, 24, 5, 0.2),
+    "jellyfish": CharacterMotion(4.0, 1.05, 1.8, 8, 17, 0, 0, 1.1),
+    "moss_frog": CharacterMotion(1.3, 2.5, 8.0, 13, 12, 0, 0, 2.3),
+    "octopus": CharacterMotion(2.5, 1.45, 3.5, 17, 18, 0, 0, 3.5),
+    "owl_scholar": CharacterMotion(1.4, 1.1, 2.5, 12, 7, 0, 4, 4.6),
+    "pufferfish": CharacterMotion(3.0, 1.8, 3.0, 15, 10, 0, 0, 5.2),
+    "red_panda": CharacterMotion(1.6, 1.6, 4.0, 10, 12, 28, 6, 0.8),
+    "seahorse": CharacterMotion(3.5, 1.2, 2.0, 7, 8, 19, 0, 1.8),
+    "shiba": CharacterMotion(2.1, 2.35, 6.5, 12, 17, 25, 8, 2.8),
+    "squirrel": CharacterMotion(2.8, 2.8, 5.5, 16, 20, 31, 11, 3.9),
+}
+
 
 class CharacterWidget(QWidget):
     """Renders an expressive animated companion character.
 
-    Supports optional GIF files in assets/<state>.gif, falling back to a
-    frame-rate-aware procedural QPainter vector character.
+    Custom companions use native Qt SVG layers and timed part transforms; Doom's
+    robot uses a frame-rate-aware procedural QPainter character with optional GIFs.
     """
 
     clicked = Signal()
@@ -51,6 +176,14 @@ class CharacterWidget(QWidget):
         self.setMouseTracking(True)
 
         self._state: str = "idle"
+        self._character_id = DOOM_ROBOT_ID
+        self._character_scene: QGraphicsScene | None = None
+        self._character_viewbox = QRectF()
+        self._character_renderers: dict[str, QSvgRenderer] = {}
+        self._parts_renderer: QSvgRenderer | None = None
+        self._base_svg_item: QGraphicsSvgItem | None = None
+        self._part_items: dict[str, QGraphicsSvgItem] = {}
+        self._active_expression = "idle"
         self._facing: int = 1  # 1 = right, -1 = left
         self._facing_offset: float = 3.0
         self._hover_amount: float = 0.0
@@ -92,6 +225,252 @@ class CharacterWidget(QWidget):
         self._anim_timer.timeout.connect(self._on_tick)
         self._anim_timer.start(50)
 
+    @property
+    def character_id(self) -> str:
+        return self._character_id
+
+    def set_character(self, character_id: str) -> bool:
+        """Select a profile and load its native Qt artwork, if it has custom art."""
+        if character_id not in CHARACTER_BY_ID:
+            return False
+
+        profile = get_character(character_id)
+        scene_data = None
+        if profile.asset_folder is not None:
+            scene_data = self._build_character_scene(character_id)
+            if scene_data is None:
+                return False
+
+        for movie in self._movies.values():
+            movie.stop()
+        self._gif_label.hide()
+        self._clear_character_scene()
+        self._character_id = character_id
+        if scene_data is not None:
+            (
+                self._character_scene,
+                self._character_viewbox,
+                self._character_renderers,
+                self._parts_renderer,
+                self._base_svg_item,
+                self._part_items,
+            ) = scene_data
+            self._set_character_expression(STATE_EXPRESSIONS[self._state])
+            self._update_character_pose(0.0)
+
+        if self.isVisible() and not self._reduced_motion:
+            self._frame_clock.restart()
+            self._anim_timer.setInterval(50 if self._state in ("idle", "sleeping") else 25)
+            self._anim_timer.start()
+        else:
+            self._anim_timer.stop()
+        self.update()
+        return True
+
+    @staticmethod
+    def _sanitize_css(css: str) -> str:
+        css = re.sub(r"@import\b[^;]*;", "", css, flags=re.IGNORECASE)
+
+        def keep_local_url(match: re.Match[str]) -> str:
+            target = match.group(1).strip().strip("\"'")
+            return match.group(0) if target.startswith("#") else "none"
+
+        css = re.sub(r"url\(([^)]*)\)", keep_local_url, css, flags=re.IGNORECASE)
+        return css.replace("<", r"\3c ")
+
+    @classmethod
+    def _sanitize_svg(cls, svg: str) -> str | None:
+        svg = re.sub(r"\shidden(?=[\s>])", ' hidden="hidden"', svg)
+        try:
+            root = ET.fromstring(svg)
+        except ET.ParseError:
+            return None
+
+        blocked_tags = {"script", "foreignobject", "image", "iframe"}
+        for parent in root.iter():
+            for child in list(parent):
+                if child.tag.rsplit("}", 1)[-1].lower() in blocked_tags:
+                    parent.remove(child)
+
+        for element in root.iter():
+            for name, value in list(element.attrib.items()):
+                local_name = name.rsplit("}", 1)[-1].lower()
+                if local_name.startswith("on"):
+                    del element.attrib[name]
+                elif local_name == "href" and not value.startswith("#"):
+                    del element.attrib[name]
+                elif local_name == "style":
+                    element.attrib[name] = cls._sanitize_css(value)
+            if element.tag.rsplit("}", 1)[-1].lower() == "style":
+                element.text = cls._sanitize_css(element.text or "")
+        serialized = ET.tostring(root, encoding="unicode")
+        namespace_prefix = re.match(r"<([A-Za-z0-9_]+):svg\b", serialized)
+        if namespace_prefix:
+            prefix = namespace_prefix.group(1)
+            serialized = re.sub(
+                rf"<(/?){re.escape(prefix)}:",
+                r"<\1",
+                serialized,
+            )
+            serialized = serialized.replace(f"xmlns:{prefix}=", "xmlns=")
+        return serialized
+
+    def _build_character_scene(
+        self, character_id: str
+    ) -> tuple[
+        QGraphicsScene,
+        QRectF,
+        dict[str, QSvgRenderer],
+        QSvgRenderer,
+        QGraphicsSvgItem,
+        dict[str, QGraphicsSvgItem],
+    ] | None:
+        profile = get_character(character_id)
+        if profile.asset_folder is None:
+            return None
+
+        svg_path = ASSETS_DIR / "characters" / profile.asset_folder / "artwork.svg"
+        if not svg_path.is_file():
+            _LOGGER.warning("Character SVG artwork is missing: %s", svg_path)
+            return None
+
+        sanitized_svg = self._sanitize_svg(svg_path.read_text(encoding="utf-8"))
+        if sanitized_svg is None:
+            _LOGGER.warning("Character SVG is invalid: %s", svg_path)
+            return None
+
+        try:
+            root = ET.fromstring(sanitized_svg)
+        except ET.ParseError:
+            _LOGGER.warning("Character SVG could not be parsed: %s", svg_path)
+            return None
+
+        parts = CHARACTER_PART_IDS[character_id]
+        element_ids = {
+            element.attrib["id"]
+            for element in root.iter()
+            if "id" in element.attrib
+        }
+        missing_parts = set(parts.values()) - element_ids
+        missing_faces = (
+            {f"face-{name}" for name in set(STATE_EXPRESSIONS.values())}
+            - element_ids
+        )
+        if missing_parts or missing_faces:
+            _LOGGER.warning(
+                "Character SVG is missing elements (%s): parts=%s faces=%s",
+                character_id,
+                sorted(missing_parts),
+                sorted(missing_faces),
+            )
+            return None
+
+        svg = ET.tostring(root, encoding="utf-8")
+        parts_renderer = QSvgRenderer(QByteArray(svg))
+        if not parts_renderer.isValid():
+            _LOGGER.warning("Qt could not render character SVG: %s", svg_path)
+            return None
+
+        renderers: dict[str, QSvgRenderer] = {}
+        for expression in set(STATE_EXPRESSIONS.values()):
+            expression_root = copy.deepcopy(root)
+            active_face = f"face-{expression}"
+            for element in expression_root.iter():
+                element_id = element.attrib.get("id", "")
+                if element_id in parts.values():
+                    element.set("display", "none")
+                elif element_id.startswith("face-"):
+                    element.attrib.pop("hidden", None)
+                    if element_id == active_face:
+                        element.attrib.pop("display", None)
+                    else:
+                        element.set("display", "none")
+
+            renderer = QSvgRenderer(
+                QByteArray(ET.tostring(expression_root, encoding="utf-8")),
+            )
+            if not renderer.isValid():
+                _LOGGER.warning(
+                    "Qt could not render %s expression for %s",
+                    expression,
+                    character_id,
+                )
+                return None
+            renderers[expression] = renderer
+
+        viewbox = parts_renderer.viewBoxF()
+        if viewbox.isEmpty():
+            _LOGGER.warning("Character SVG has an empty viewBox: %s", svg_path)
+            return None
+
+        scene = QGraphicsScene(self)
+        base_item = QGraphicsSvgItem()
+        base_item.setSharedRenderer(renderers[STATE_EXPRESSIONS[self._state]])
+        base_item.setZValue(0)
+        scene.addItem(base_item)
+
+        part_items: dict[str, QGraphicsSvgItem] = {}
+        for role, element_id in parts.items():
+            bounds = parts_renderer.boundsOnElement(element_id)
+            if bounds.isEmpty():
+                _LOGGER.warning(
+                    "Character part has empty bounds: %s (%s)",
+                    element_id,
+                    character_id,
+                )
+                scene.clear()
+                scene.deleteLater()
+                return None
+
+            item = QGraphicsSvgItem()
+            item.setSharedRenderer(parts_renderer)
+            item.setElementId(element_id)
+            item.setPos(bounds.topLeft())
+            item.setTransformOriginPoint(self._part_pivot(role, item.boundingRect()))
+            is_behind_body = role.startswith(("leg_", "ear_")) or role in ("tail", "wing")
+            item.setZValue(-1 if is_behind_body else 1)
+            scene.addItem(item)
+            part_items[role] = item
+
+        scene.setSceneRect(viewbox)
+        return scene, viewbox, renderers, parts_renderer, base_item, part_items
+
+    @staticmethod
+    def _part_pivot(role: str, bounds: QRectF) -> QPointF:
+        if role.endswith("_left"):
+            x = bounds.width() * 0.92
+        elif role.endswith("_right"):
+            x = bounds.width() * 0.08
+        else:
+            x = bounds.width() * 0.12
+        if role.startswith("ear_"):
+            y = bounds.height() * 0.88
+        elif role == "tail":
+            y = bounds.height() * 0.34
+        elif role == "wing":
+            y = bounds.height() * 0.18
+        else:
+            y = bounds.height() * 0.14
+        return QPointF(x, y)
+
+    def _set_character_expression(self, expression: str) -> None:
+        renderer = self._character_renderers.get(expression)
+        if renderer is None or self._base_svg_item is None:
+            return
+        self._base_svg_item.setSharedRenderer(renderer)
+        self._active_expression = expression
+
+    def _clear_character_scene(self) -> None:
+        if self._character_scene is not None:
+            self._character_scene.clear()
+            self._character_scene.deleteLater()
+        self._character_scene = None
+        self._character_viewbox = QRectF()
+        self._character_renderers = {}
+        self._parts_renderer = None
+        self._base_svg_item = None
+        self._part_items = {}
+
     def _load_asset_gifs(self) -> None:
         if not ASSETS_DIR.exists():
             return
@@ -108,13 +487,15 @@ class CharacterWidget(QWidget):
 
     def set_facing(self, direction: int) -> None:
         self._facing = 1 if direction >= 0 else -1
+        self.update()
 
     def set_reduced_motion(self, enabled: bool) -> None:
-        """Pause procedural movement while keeping state changes and repainting available."""
+        """Pause character movement and reset custom artwork to its neutral pose."""
         self._reduced_motion = enabled
         if enabled:
             self._anim_timer.stop()
             self._particles.clear()
+            self._update_character_pose(0.0)
             self.update()
         elif self.isVisible() and not self._anim_timer.isActive():
             self._frame_clock.restart()
@@ -128,8 +509,8 @@ class CharacterWidget(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        self._frame_clock.restart()
         if not self._reduced_motion and not self._anim_timer.isActive():
+            self._frame_clock.restart()
             self._anim_timer.start(50 if self._state in ("idle", "sleeping") else 25)
 
     def hideEvent(self, event) -> None:  # noqa: N802
@@ -161,6 +542,7 @@ class CharacterWidget(QWidget):
         if state == self._state:
             return
         self._state = state
+        self._set_character_expression(STATE_EXPRESSIONS[state])
         self._tick = 0.0
         self._pop_energy = 1.0
         if self._reduced_motion:
@@ -169,6 +551,13 @@ class CharacterWidget(QWidget):
             self._anim_timer.setInterval(50 if state in ("idle", "sleeping") else 25)
             if not self._anim_timer.isActive():
                 self._anim_timer.start()
+
+        if self._character_id != DOOM_ROBOT_ID:
+            self._particles.clear()
+            self._gif_label.hide()
+            self._update_character_pose(0.0)
+            self.update()
+            return
 
         # Spawn celebratory or error particles on state entry
         if state in ("happy", "excited"):
@@ -203,7 +592,7 @@ class CharacterWidget(QWidget):
         # Switch to GIF if available for this state
         for m in self._movies.values():
             m.stop()
-        if state in self._movies:
+        if self._character_id == DOOM_ROBOT_ID and state in self._movies:
             self._gif_label.setMovie(self._movies[state])
             self._movies[state].start()
             self._gif_label.show()
@@ -212,12 +601,101 @@ class CharacterWidget(QWidget):
 
         self.update()
 
+    def _update_character_pose(self, t: float) -> None:
+        if not self._part_items:
+            return
+        if self._reduced_motion:
+            for item in self._part_items.values():
+                item.setRotation(0.0)
+            return
+
+        profile = MOTION_PROFILES[self._character_id]
+        beat = t * profile.speed + profile.phase
+        walking = self._state == "walking"
+        lively = self._state in ("happy", "excited")
+        for role, item in self._part_items.items():
+            side_phase = math.pi if role.endswith("_left") else 0.0
+            angle = 0.0
+            if role.startswith("arm_"):
+                if self._state == "waving" and role == "arm_right":
+                    angle = -62.0 + math.sin(t * 8.0 + profile.phase) * 19.0
+                elif self._state == "waving" and role == "arm_left":
+                    angle = 8.0 + math.sin(beat * 1.4) * profile.arm * 0.35
+                elif self._state == "thinking" and role == "arm_left":
+                    angle = 28.0 + math.sin(beat) * 5.0
+                elif walking or lively or self._state == "error":
+                    multiplier = 1.45 if lively else 1.0
+                    angle = profile.arm * multiplier * math.sin(
+                        beat * (2.2 if walking else 1.3) + side_phase
+                    )
+                else:
+                    angle = profile.arm * 0.12 * math.sin(beat * 0.7 + side_phase)
+            elif role.startswith("leg_"):
+                if walking:
+                    angle = profile.leg * math.sin(beat * 2.2 + side_phase)
+                elif lively:
+                    angle = profile.leg * 0.24 * math.sin(beat * 2.0 + side_phase)
+                else:
+                    angle = profile.leg * 0.04 * math.sin(beat * 0.6 + side_phase)
+            elif role == "tail":
+                tail_rate = 2.3 if walking or lively else 0.8
+                angle = profile.tail * math.sin(beat * tail_rate)
+                if self._state == "sleeping":
+                    angle *= 0.2
+            elif role.startswith("ear_"):
+                angle = profile.ear * math.sin(beat * (2.5 if lively else 1.2) + side_phase)
+            elif role == "wing":
+                angle = profile.arm * 0.7 * math.sin(beat * (2.0 if lively else 0.8))
+            item.setRotation(angle)
+
+    def _character_body_pose(self, t: float) -> tuple[float, float, float]:
+        profile = MOTION_PROFILES[self._character_id]
+        if self._reduced_motion:
+            return 0.0, 0.0, 1.0
+
+        beat = t * profile.speed + profile.phase
+        bob = math.sin(beat) * profile.bob
+        tilt = 0.0
+        scale_y = 1.0
+        if self._state == "walking":
+            stride = math.sin(beat * 2.2)
+            bob = -abs(stride) * profile.walk_bob
+            tilt = stride * 4.0 * self._facing
+        elif self._state == "waving":
+            bob *= 1.5
+            tilt = math.sin(beat * 1.5) * 2.5
+        elif self._state == "thinking":
+            bob *= 0.55
+            tilt = math.sin(beat * 0.7) * 2.0 + 2.0
+        elif self._state == "talking":
+            bob *= 0.4
+            scale_y += math.sin(beat * 4.0) * 0.018
+        elif self._state in ("happy", "excited"):
+            bounce = abs(math.sin(beat * (2.4 if self._state == "excited" else 1.8)))
+            bob = -bounce * (profile.walk_bob + profile.bob)
+            tilt = math.sin(beat * 2.0) * (5.0 if self._state == "excited" else 3.0)
+            scale_y += bounce * 0.025
+        elif self._state == "curious":
+            bob *= 0.6
+            tilt = -7.0 + math.sin(beat * 0.6) * 1.5
+        elif self._state == "error":
+            bob = 1.0
+            tilt = math.sin(t * 25.0) * 4.0
+        elif self._state == "sleeping":
+            bob = math.sin(beat * 0.35) * profile.bob * 0.45 + 1.5
+            tilt = math.sin(beat * 0.35) * 1.5
+        return bob, tilt, scale_y
+
     def _on_tick(self) -> None:
         if not self.isVisible():
             return
         elapsed_ms = self._frame_clock.restart()
         dt = max(0.008, min(0.05, elapsed_ms / 1000.0)) if elapsed_ms > 0 else 0.033
         self._tick += dt
+        if self._character_id != DOOM_ROBOT_ID:
+            self._update_character_pose(self._tick)
+            self.update()
+            return
 
         # Smoothly ease face direction, hover glow, and eye cursor tracking
         target_offset = self._facing * 3.0
@@ -292,6 +770,21 @@ class CharacterWidget(QWidget):
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self._character_scene is not None:
+            bob, tilt, scale_y = self._character_body_pose(self._tick)
+            painter.save()
+            painter.translate(64.0, 64.0 + bob)
+            painter.rotate(tilt)
+            painter.scale(float(self._facing), scale_y)
+            painter.translate(-64.0, -64.0)
+            self._character_scene.render(
+                painter,
+                QRectF(0.0, 0.0, float(self.width()), float(self.height())),
+                self._character_viewbox,
+            )
+            painter.restore()
+            painter.end()
+            return
 
         t = self._tick
         cx = 64.0

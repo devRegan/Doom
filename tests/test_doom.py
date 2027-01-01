@@ -55,6 +55,7 @@ from src.ai.memory import (
     run_workflow,
 )
 from src.ai.tools_registry import RiskLevel
+from src.characters import CHARACTERS
 from src.config import PROJECT_ROOT, Settings, load_settings
 from src.tools import build_default_registry
 from src.tools.app_tools import (
@@ -93,7 +94,12 @@ from src.tools.system_tools import (
     search_system_settings,
     set_gsettings_setting,
 )
-from src.ui.character_widget import VALID_STATES, CharacterWidget
+from src.ui.character_widget import (
+    CHARACTER_PART_IDS,
+    MOTION_PROFILES,
+    VALID_STATES,
+    CharacterWidget,
+)
 from src.ui.companion_window import CompanionWindow
 from src.ui.memory_dialog import MemoryDialog
 from src.ui.settings_dialog import SettingsDialog
@@ -362,6 +368,17 @@ class DoomTests(unittest.TestCase):
         self.assertIn("Never use `type_text` or `press_shortcut` to enter or execute shell commands", prompt)
         self.assertIn("only an `Exit code 0` result confirms success", prompt)
         self.assertIn("Use `run_command_in_terminal`", prompt)
+
+    def test_system_prompt_uses_selected_character_personality(self) -> None:
+        jellyfish_prompt = build_system_prompt("jellyfish")
+        owl_prompt = build_system_prompt("owl_scholar")
+
+        self.assertIn("Current character: Jellyfish.", jellyfish_prompt)
+        self.assertIn("gentle, dreamy jellyfish", jellyfish_prompt)
+        self.assertIn("Current character: Owl Scholar.", owl_prompt)
+        self.assertIn("thoughtful owl scholar", owl_prompt)
+        self.assertNotEqual(jellyfish_prompt, owl_prompt)
+        self.assertIn("never changes your capabilities", jellyfish_prompt)
 
     def test_load_settings_includes_project_root(self) -> None:
         settings = load_settings()
@@ -930,6 +947,56 @@ class DoomTests(unittest.TestCase):
         widget.set_state("nonexistent")
         self.assertEqual(widget.state, "idle")
 
+    def test_native_character_artwork_and_part_animations(self) -> None:
+        widget = CharacterWidget()
+        custom_characters = [profile for profile in CHARACTERS if profile.asset_folder]
+        self.assertEqual(len(custom_characters), 10)
+        self.assertEqual(len(set(MOTION_PROFILES.values())), len(custom_characters))
+
+        try:
+            for profile in custom_characters:
+                with self.subTest(character=profile.id):
+                    asset_dir = PROJECT_ROOT / "assets" / "characters" / profile.asset_folder
+                    self.assertTrue((asset_dir / "artwork.svg").is_file())
+                    self.assertFalse((asset_dir / "code.html").exists())
+                    self.assertTrue(widget.set_character(profile.id))
+                    self.assertIsNotNone(widget._character_scene)
+                    self.assertIsNotNone(widget._parts_renderer)
+                    self.assertTrue(widget._parts_renderer.isValid())
+                    self.assertEqual(
+                        set(widget._part_items),
+                        set(CHARACTER_PART_IDS[profile.id]),
+                    )
+
+                    widget.set_state("idle")
+                    widget.set_state("walking")
+                    widget._update_character_pose(0.37)
+                    first_pose = {
+                        role: item.rotation()
+                        for role, item in widget._part_items.items()
+                    }
+                    widget._update_character_pose(0.91)
+                    self.assertTrue(
+                        any(
+                            abs(item.rotation() - first_pose[role]) > 0.5
+                            for role, item in widget._part_items.items()
+                        )
+                    )
+                    self.assertFalse(widget.grab().isNull())
+
+            widget.set_state("waving")
+            self.assertEqual(widget._active_expression, "happy")
+            self.assertLess(widget._part_items["arm_right"].rotation(), 0)
+            widget.set_state("sleeping")
+            self.assertEqual(widget._active_expression, "sleep")
+            widget.set_reduced_motion(True)
+            self.assertTrue(all(item.rotation() == 0 for item in widget._part_items.values()))
+            self.assertEqual(widget._character_body_pose(3.0), (0.0, 0.0, 1.0))
+            self.assertTrue(widget.set_character("doom_robot"))
+            self.assertIsNone(widget._character_scene)
+        finally:
+            widget.close()
+
     def test_stream_completion_accumulates_text_and_tool_calls(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import MagicMock
@@ -1048,7 +1115,16 @@ class DoomTests(unittest.TestCase):
                 self.assertIn("Ideas", menu_items)
                 self.assertIn("Memory & Notes...", menu_items)
                 self.assertIn("Settings...", menu_items)
+                character_menu = next(
+                    action.menu() for action in menu.actions() if action.text() == "Character"
+                )
+                self.assertEqual(character_menu.actions()[0].text(), "Doom Robot")
+                self.assertEqual(len(character_menu.actions()), 11)
                 menu.close()
+                with patch.object(win, "_show_temporary_bubble"):
+                    win._select_character("owl_scholar")
+                self.assertEqual(win.character_id, "owl_scholar")
+                self.assertEqual(win.character.character_id, "owl_scholar")
                 with patch.object(win, "_send_prompt") as send_mock:
                     win._run_quick_prompt("screen check")
                     send_mock.assert_called_once_with()

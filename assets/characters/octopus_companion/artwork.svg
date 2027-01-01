@@ -1,0 +1,128 @@
+<svg width="330" height="340" viewBox="0 0 330 340" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <radialGradient id="octoAura" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FB7185" stop-opacity="0.22" />
+          <stop offset="60%" stop-color="#A855F7" stop-opacity="0.09" />
+          <stop offset="100%" stop-color="#14101B" stop-opacity="0" />
+        </radialGradient>
+        <linearGradient id="octoSkin" x1="20%" y1="0%" x2="80%" y2="100%">
+          <stop offset="0%" stop-color="#FB7185" />
+          <stop offset="55%" stop-color="#E11D48" />
+          <stop offset="100%" stop-color="#9F1239" />
+        </linearGradient>
+        <linearGradient id="octoUnder" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FFE4E6" />
+          <stop offset="100%" stop-color="#FDA4AF" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="165" cy="168" r="132" fill="url(#octoAura)" />
+      <ellipse id="octo-shadow" cx="165" cy="308" rx="56" ry="10" fill="#000000" opacity="0.45" style="transform-box: fill-box; transform-origin: center;" />
+
+      <g id="octo-body" style="transform-box: fill-box; transform-origin: center;">
+        <!-- BACK TENTACLES -->
+        <path d="M114 218 C100 242 90 258 102 268 C112 274 120 260 124 238 Z" fill="#9F1239" stroke="#4C0519" stroke-width="2.4" stroke-linejoin="round" />
+        <path d="M216 218 C230 242 240 258 228 268 C218 274 210 260 206 238 Z" fill="#9F1239" stroke="#4C0519" stroke-width="2.4" stroke-linejoin="round" />
+
+        <!-- LEFT WALKING TENTACLE-LEG -->
+        <g id="octo-leg-left" style="transform-box: fill-box; transform-origin: 50% 0%;">
+          <path d="M132 224 C126 248 122 268 134 276 C146 282 154 270 150 246 Z" fill="url(#octoSkin)" stroke="#4C0519" stroke-width="2.5" stroke-linejoin="round" />
+          <circle cx="136" cy="264" r="3.5" fill="url(#octoUnder)" />
+          <circle cx="141" cy="272" r="3" fill="url(#octoUnder)" />
+        </g>
+
+        <!-- RIGHT WALKING TENTACLE-LEG -->
+        <g id="octo-leg-right" style="transform-box: fill-box; transform-origin: 50% 0%;">
+          <path d="M198 224 C204 248 208 268 196 276 C184 282 176 270 180 246 Z" fill="url(#octoSkin)" stroke="#4C0519" stroke-width="2.5" stroke-linejoin="round" />
+          <circle cx="194" cy="264" r="3.5" fill="url(#octoUnder)" />
+          <circle cx="189" cy="272" r="3" fill="url(#octoUnder)" />
+        </g>
+
+        <!-- CENTER TENTACLE CURL -->
+        <path d="M156 226 C154 248 158 266 165 266 C172 266 176 248 174 226 Z" fill="url(#octoSkin)" stroke="#4C0519" stroke-width="2.4" stroke-linejoin="round" />
+
+        <!-- LEFT TENTACLE-ARM -->
+        <g id="octo-arm-left" style="transform-box: fill-box; transform-origin: 90% 10%;">
+          <path d="M114 188 C88 194 70 212 72 230 C74 242 90 242 98 228 C104 216 112 208 120 202 Z" fill="url(#octoSkin)" stroke="#4C0519" stroke-width="2.5" stroke-linejoin="round" />
+          <circle cx="80" cy="226" r="3.2" fill="url(#octoUnder)" />
+          <circle cx="88" cy="222" r="3" fill="url(#octoUnder)" />
+        </g>
+
+        <!-- RIGHT TENTACLE-ARM -->
+        <g id="octo-arm-right" style="transform-box: fill-box; transform-origin: 10% 10%;">
+          <path d="M216 188 C242 194 260 212 258 230 C256 242 240 242 232 228 C226 216 218 208 210 202 Z" fill="url(#octoSkin)" stroke="#4C0519" stroke-width="2.5" stroke-linejoin="round" />
+          <circle cx="250" cy="226" r="3.2" fill="url(#octoUnder)" />
+          <circle cx="242" cy="222" r="3" fill="url(#octoUnder)" />
+        </g>
+
+        <!-- BULBOUS OCTOPUS HEAD & MANTLE -->
+        <path d="M90 130 C86 74 120 48 165 48 C210 48 244 74 240 130 C238 170 226 208 214 224 C198 236 132 236 116 224 C104 208 92 170 90 130 Z" fill="url(#octoSkin)" stroke="#4C0519" stroke-width="2.8" />
+
+        <!-- Soft Head Spots -->
+        <circle cx="118" cy="80" r="9" fill="#FDA4AF" opacity="0.35" />
+        <circle cx="132" cy="68" r="5" fill="#FDA4AF" opacity="0.35" />
+        <circle cx="212" cy="82" r="8" fill="#FDA4AF" opacity="0.35" />
+
+        <!-- Ocean Explorer Scarf -->
+        <path d="M112 182 Q165 200 218 182 Q214 198 165 206 Q116 198 112 182 Z" fill="#2DD4BF" stroke="#115E59" stroke-width="2.2" stroke-linejoin="round" />
+        <circle cx="165" cy="202" r="7" fill="#FDE047" stroke="#115E59" stroke-width="2" />
+
+        <!-- 6 INTERACTIVE FACIAL EXPRESSIONS -->
+        <g id="face-happy">
+          <g class="octo-eye-blink" style="transform-box: fill-box; transform-origin: center;">
+            <ellipse cx="132" cy="134" rx="10" ry="12" fill="#2A0813" />
+            <circle cx="128.5" cy="129.5" r="3.8" fill="#FFFFFF" />
+            <circle cx="135.5" cy="138" r="1.8" fill="#FFFFFF" />
+            <ellipse cx="198" cy="134" rx="10" ry="12" fill="#2A0813" />
+            <circle cx="194.5" cy="129.5" r="3.8" fill="#FFFFFF" />
+            <circle cx="201.5" cy="138" r="1.8" fill="#FFFFFF" />
+          </g>
+          <ellipse cx="110" cy="150" rx="8" ry="4.2" fill="#FDE047" opacity="0.45" />
+          <ellipse cx="220" cy="150" rx="8" ry="4.2" fill="#FDE047" opacity="0.45" />
+          <path d="M153 156 Q159 164 165 156 Q171 164 177 156" stroke="#4C0519" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+        </g>
+
+        <g id="face-idle" hidden="hidden">
+          <g class="octo-eye-blink" style="transform-box: fill-box; transform-origin: center;">
+            <ellipse cx="132" cy="134" rx="9.5" ry="11" fill="#2A0813" />
+            <circle cx="129" cy="130" r="3.5" fill="#FFFFFF" />
+            <ellipse cx="198" cy="134" rx="9.5" ry="11" fill="#2A0813" />
+            <circle cx="195" cy="130" r="3.5" fill="#FFFFFF" />
+          </g>
+          <path d="M157 158 Q165 161 173 158" stroke="#4C0519" stroke-width="3" stroke-linecap="round" fill="none" />
+        </g>
+
+        <g id="face-walking" hidden="hidden">
+          <ellipse cx="134" cy="134" rx="9" ry="10.5" fill="#2A0813" />
+          <circle cx="137" cy="130" r="3.2" fill="#FFFFFF" />
+          <ellipse cx="200" cy="134" rx="9" ry="10.5" fill="#2A0813" />
+          <circle cx="203" cy="130" r="3.2" fill="#FFFFFF" />
+          <circle cx="165" cy="159" r="3.5" fill="#4C0519" />
+        </g>
+
+        <g id="face-working" hidden="hidden">
+          <path d="M120 124 L144 130" stroke="#4C0519" stroke-width="3.5" stroke-linecap="round" />
+          <path d="M210 124 L186 130" stroke="#4C0519" stroke-width="3.5" stroke-linecap="round" />
+          <ellipse cx="132" cy="136" rx="8.5" ry="8" fill="#2A0813" />
+          <circle cx="130" cy="133" r="2.5" fill="#FFFFFF" />
+          <ellipse cx="198" cy="136" rx="8.5" ry="8" fill="#2A0813" />
+          <circle cx="196" cy="133" r="2.5" fill="#FFFFFF" />
+          <line x1="156" y1="159" x2="174" y2="159" stroke="#4C0519" stroke-width="3" stroke-linecap="round" />
+        </g>
+
+        <g id="face-alert" hidden="hidden">
+          <circle cx="132" cy="133" r="11.5" fill="#2A0813" />
+          <circle cx="132" cy="133" r="4.5" fill="#FFFFFF" />
+          <circle cx="198" cy="133" r="11.5" fill="#2A0813" />
+          <circle cx="198" cy="133" r="4.5" fill="#FFFFFF" />
+          <ellipse cx="165" cy="160" rx="5" ry="6.5" fill="#4C0519" />
+        </g>
+
+        <g id="face-sleep" hidden="hidden">
+          <path d="M121 136 Q132 143 143 136" stroke="#4C0519" stroke-width="3.5" stroke-linecap="round" fill="none" />
+          <path d="M187 136 Q198 143 209 136" stroke="#4C0519" stroke-width="3.5" stroke-linecap="round" fill="none" />
+          <path d="M159 159 Q165 163 171 159" stroke="#4C0519" stroke-width="2.8" stroke-linecap="round" fill="none" />
+          <text x="218" y="88" fill="#FDA4AF" font-weight="700" font-size="16" class="octo-zzz">z</text>
+        </g>
+      </g>
+    </svg>

@@ -15,6 +15,7 @@ from openai import APIConnectionError, APIStatusError, AuthenticationError, Open
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 
+from src.characters import DOOM_ROBOT_ID, get_character
 from src.ai.memory import format_memories_for_prompt
 from src.ai.tools_registry import RiskLevel, ToolRegistry
 from src.config import LOGS_DIR, Settings
@@ -23,14 +24,18 @@ SCREENSHOT_MARKER = "[SCREENSHOT_PATH:"
 _LOGGER = logging.getLogger(__name__)
 
 
-def build_system_prompt() -> str:
+def build_system_prompt(character_id: str = DOOM_ROBOT_ID) -> str:
     """Build a context-aware system prompt with live time, home path, and user memory."""
     now = datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
     home = str(Path.home())
     memories = format_memories_for_prompt()
+    character = get_character(character_id)
     return (
         "You are Doom, a smart, proactive, and friendly AI desktop companion living on the user's "
         "CachyOS Linux (KDE Plasma 6, Wayland) desktop.\n"
+        f"Current character: {character.name}. {character.personality}\n"
+        "Character identity changes only your voice and presentation; it never changes your capabilities, "
+        "permissions, or safety requirements.\n"
         f"Current local time: {now} | User home: {home}\n\n"
         "Capabilities & smart habits:\n"
         "- Use `search_installed_apps` to find graphical applications, then `open_app` / `close_app` to launch or close them.\n"
@@ -132,12 +137,14 @@ class AIWorker(QThread):
         history: list[dict[str, Any]],
         user_text: str,
         parent=None,
+        character_id: str = DOOM_ROBOT_ID,
     ) -> None:
         super().__init__(parent)
         self.settings = settings
         self.registry = registry
         self.history = list(history)
         self.user_text = user_text
+        self.character_id = character_id
 
         self._stop_flag = False
         self._confirm_event = threading.Event()
@@ -397,7 +404,10 @@ class AIWorker(QThread):
                     self.finished_reply.emit("Stopped.")
                     return
 
-                messages = [{"role": "system", "content": build_system_prompt()}, *self.history]
+                messages = [
+                    {"role": "system", "content": build_system_prompt(self.character_id)},
+                    *self.history,
+                ]
                 text_content, tool_calls = self._stream_completion(client, messages, tools)
 
                 if self._stop_flag:

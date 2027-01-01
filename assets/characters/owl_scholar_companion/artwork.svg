@@ -1,0 +1,91 @@
+<svg width="320" height="340" viewBox="0 0 320 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="aura" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#FDE047" stop-opacity="0.18"/><stop offset="100%" stop-color="#11151C" stop-opacity="0"/></radialGradient>
+        <linearGradient id="plumage" x1="20%" y1="0%" x2="80%" y2="100%"><stop offset="0%" stop-color="#F8FAFC"/><stop offset="100%" stop-color="#CBD5E1"/></linearGradient>
+        <linearGradient id="slateWing" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#64748B"/><stop offset="100%" stop-color="#334155"/></linearGradient>
+        <linearGradient id="beakGrad" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#FBBF24"/><stop offset="100%" stop-color="#D97706"/></linearGradient>
+      </defs>
+      <circle cx="160" cy="165" r="128" fill="url(#aura)"/>
+      <ellipse id="shadow" cx="160" cy="306" rx="50" ry="9" fill="#000" opacity="0.45" style="transform-box:fill-box;transform-origin:center;"/>
+      <g id="body" style="transform-box:fill-box;transform-origin:center;">
+        <!-- Tail Feathers -->
+        <path d="M140 245 L160 278 L180 245 Z" fill="url(#slateWing)" stroke="#1E293B" stroke-width="2.5"/>
+        <!-- Left Leg & Claw -->
+        <g id="leg-l" style="transform-box:fill-box;transform-origin:50% 0%;">
+          <rect x="132" y="246" width="12" height="22" rx="6" fill="url(#beakGrad)" stroke="#451A03" stroke-width="2"/>
+          <path d="M122 268 H150 C152 268 154 274 148 276 H124 C118 274 120 268 122 268 Z" fill="url(#beakGrad)" stroke="#451A03" stroke-width="2"/>
+        </g>
+        <!-- Right Leg & Claw -->
+        <g id="leg-r" style="transform-box:fill-box;transform-origin:50% 0%;">
+          <rect x="176" y="246" width="12" height="22" rx="6" fill="url(#beakGrad)" stroke="#451A03" stroke-width="2"/>
+          <path d="M170 268 H198 C200 268 202 274 196 276 H172 C166 274 168 268 170 268 Z" fill="url(#beakGrad)" stroke="#451A03" stroke-width="2"/>
+        </g>
+        <!-- Left Wing-Hand -->
+        <g id="arm-l" style="transform-box:fill-box;transform-origin:90% 10%;">
+          <path d="M102 162 C72 174 60 208 72 232 C84 240 100 226 106 204 Z" fill="url(#slateWing)" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"/>
+          <!-- Feather Fingers -->
+          <circle cx="72" cy="230" r="5" fill="#F8FAFC" stroke="#1E293B" stroke-width="1.8"/>
+          <circle cx="80" cy="233" r="5" fill="#F8FAFC" stroke="#1E293B" stroke-width="1.8"/>
+        </g>
+        <!-- Right Wing-Hand -->
+        <g id="arm-r" style="transform-box:fill-box;transform-origin:10% 10%;">
+          <path d="M218 162 C248 174 260 208 248 232 C236 240 220 226 214 204 Z" fill="url(#slateWing)" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"/>
+          <circle cx="248" cy="230" r="5" fill="#F8FAFC" stroke="#1E293B" stroke-width="1.8"/>
+          <circle cx="240" cy="233" r="5" fill="#F8FAFC" stroke="#1E293B" stroke-width="1.8"/>
+        </g>
+        <!-- Plump Owl Body -->
+        <ellipse cx="160" cy="182" rx="68" ry="74" fill="url(#plumage)" stroke="#1E293B" stroke-width="2.8"/>
+        <!-- Belly Feather Speckles -->
+        <ellipse cx="160" cy="208" rx="44" ry="38" fill="#FFFFFF"/>
+        <path d="M142 198 Q148 204 154 198 M166 198 Q172 204 178 198 M154 214 Q160 220 166 214" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+        <!-- Scholar Bowtie -->
+        <path d="M144 166 L160 174 L144 182 Z M176 166 L160 174 L176 182 Z" fill="#0F766E" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>
+        <circle cx="160" cy="174" r="5" fill="#FBBF24" stroke="#1E293B" stroke-width="2"/>
+        <!-- Ear Tufts -->
+        <path d="M104 94 L86 58 L128 78 Z" fill="url(#slateWing)" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"/>
+        <path d="M216 94 L234 58 L192 78 Z" fill="url(#slateWing)" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"/>
+        <!-- Facial Disc -->
+        <ellipse cx="132" cy="116" rx="28" ry="26" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+        <ellipse cx="188" cy="116" rx="28" ry="26" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+        <!-- Round Gold Glasses Rim -->
+        <circle cx="132" cy="116" r="22" stroke="#D97706" stroke-width="2.5" fill="none"/>
+        <circle cx="188" cy="116" r="22" stroke="#D97706" stroke-width="2.5" fill="none"/>
+        <line x1="154" y1="116" x2="166" y2="116" stroke="#D97706" stroke-width="2.5"/>
+        <!-- Beak -->
+        <path d="M152 126 L168 126 L160 140 Z" fill="url(#beakGrad)" stroke="#451A03" stroke-width="2" stroke-linejoin="round"/>
+        <!-- Expressions -->
+        <g id="face-happy">
+          <g class="eye-blink" style="transform-box:fill-box;transform-origin:center;">
+            <circle cx="132" cy="116" r="10" fill="#1E293B"/><circle cx="129" cy="112" r="3.5" fill="#FFFFFF"/>
+            <circle cx="188" cy="116" r="10" fill="#1E293B"/><circle cx="185" cy="112" r="3.5" fill="#FFFFFF"/>
+          </g>
+          <ellipse cx="110" cy="132" rx="6" ry="3.5" fill="#FDA4AF" opacity="0.7"/>
+          <ellipse cx="210" cy="132" rx="6" ry="3.5" fill="#FDA4AF" opacity="0.7"/>
+        </g>
+        <g id="face-idle" hidden="hidden">
+          <g class="eye-blink" style="transform-box:fill-box;transform-origin:center;">
+            <circle cx="132" cy="116" r="9" fill="#1E293B"/><circle cx="130" cy="113" r="3" fill="#FFFFFF"/>
+            <circle cx="188" cy="116" r="9" fill="#1E293B"/><circle cx="186" cy="113" r="3" fill="#FFFFFF"/>
+          </g>
+        </g>
+        <g id="face-walking" hidden="hidden">
+          <circle cx="135" cy="116" r="9" fill="#1E293B"/><circle cx="137" cy="113" r="3" fill="#FFFFFF"/>
+          <circle cx="191" cy="116" r="9" fill="#1E293B"/><circle cx="193" cy="113" r="3" fill="#FFFFFF"/>
+        </g>
+        <g id="face-working" hidden="hidden">
+          <line x1="120" y1="108" x2="144" y2="112" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/>
+          <line x1="200" y1="108" x2="176" y2="112" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="132" cy="118" r="8" fill="#1E293B"/><circle cx="130" cy="115" r="2.5" fill="#FFFFFF"/>
+          <circle cx="188" cy="118" r="8" fill="#1E293B"/><circle cx="186" cy="115" r="2.5" fill="#FFFFFF"/>
+        </g>
+        <g id="face-alert" hidden="hidden">
+          <circle cx="132" cy="116" r="12" fill="#FBBF24" stroke="#1E293B" stroke-width="2.5"/><circle cx="132" cy="116" r="5" fill="#1E293B"/>
+          <circle cx="188" cy="116" r="12" fill="#FBBF24" stroke="#1E293B" stroke-width="2.5"/><circle cx="188" cy="116" r="5" fill="#1E293B"/>
+        </g>
+        <g id="face-sleep" hidden="hidden">
+          <path d="M122 117 Q132 124 142 117" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+          <path d="M178 117 Q188 124 198 117" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+          <text x="208" y="88" fill="#FDE047" font-weight="700" font-size="16" class="zzz">z</text>
+        </g>
+      </g>
+    </svg>

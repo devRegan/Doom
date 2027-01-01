@@ -1,0 +1,118 @@
+<svg width="330" height="340" viewBox="0 0 330 340" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <radialGradient id="pfAura" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FACC15" stop-opacity="0.22" />
+          <stop offset="60%" stop-color="#FB923C" stop-opacity="0.08" />
+          <stop offset="100%" stop-color="#151410" stop-opacity="0" />
+        </radialGradient>
+        <linearGradient id="pfGold" x1="20%" y1="0%" x2="80%" y2="100%">
+          <stop offset="0%" stop-color="#FDE047" />
+          <stop offset="55%" stop-color="#FACC15" />
+          <stop offset="100%" stop-color="#EAB308" />
+        </linearGradient>
+        <linearGradient id="pfCream" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FEFCE8" />
+          <stop offset="100%" stop-color="#FEF08A" />
+        </linearGradient>
+      </defs>
+
+      <circle cx="165" cy="168" r="132" fill="url(#pfAura)" />
+      <ellipse id="pf-shadow" cx="165" cy="308" rx="54" ry="10" fill="#000000" opacity="0.45" style="transform-box: fill-box; transform-origin: center;" />
+
+      <g id="pf-body" style="transform-box: fill-box; transform-origin: center;">
+        <!-- CUTE LITTLE SPIKES AROUND BODY -->
+        <polygon points="165,48 159,64 171,64" fill="#EAB308" stroke="#713F12" stroke-width="2" stroke-linejoin="round" />
+        <polygon points="116,66 122,82 132,74" fill="#EAB308" stroke="#713F12" stroke-width="2" stroke-linejoin="round" />
+        <polygon points="214,66 208,82 198,74" fill="#EAB308" stroke="#713F12" stroke-width="2" stroke-linejoin="round" />
+        <polygon points="74,132 90,126 90,138" fill="#EAB308" stroke="#713F12" stroke-width="2" stroke-linejoin="round" />
+        <polygon points="256,132 240,126 240,138" fill="#EAB308" stroke="#713F12" stroke-width="2" stroke-linejoin="round" />
+
+        <!-- LEFT LEG & FOOT -->
+        <g id="pf-leg-left" style="transform-box: fill-box; transform-origin: 50% 0%;">
+          <rect x="131" y="236" width="18" height="26" rx="9" fill="url(#pfGold)" stroke="#713F12" stroke-width="2.5" />
+          <ellipse cx="137" cy="270" rx="16" ry="10.5" fill="url(#pfGold)" stroke="#713F12" stroke-width="2.5" />
+        </g>
+
+        <!-- RIGHT LEG & FOOT -->
+        <g id="pf-leg-right" style="transform-box: fill-box; transform-origin: 50% 0%;">
+          <rect x="181" y="236" width="18" height="26" rx="9" fill="url(#pfGold)" stroke="#713F12" stroke-width="2.5" />
+          <ellipse cx="193" cy="270" rx="16" ry="10.5" fill="url(#pfGold)" stroke="#713F12" stroke-width="2.5" />
+        </g>
+
+        <!-- LEFT FIN-HAND -->
+        <g id="pf-arm-left" style="transform-box: fill-box; transform-origin: 90% 10%;">
+          <path d="M90 168 C64 172 52 192 62 208 C72 216 86 206 96 188 Z" fill="url(#pfGold)" stroke="#713F12" stroke-width="2.5" stroke-linejoin="round" />
+        </g>
+
+        <!-- RIGHT FIN-HAND -->
+        <g id="pf-arm-right" style="transform-box: fill-box; transform-origin: 10% 10%;">
+          <path d="M240 168 C266 172 278 192 268 208 C258 216 244 206 234 188 Z" fill="url(#pfGold)" stroke="#713F12" stroke-width="2.5" stroke-linejoin="round" />
+        </g>
+
+        <!-- ROUND PUFFERFISH BALLOON BODY -->
+        <circle cx="165" cy="154" r="88" fill="url(#pfGold)" stroke="#713F12" stroke-width="2.8" />
+        <!-- Cream Belly -->
+        <path d="M88 168 C114 156 216 156 242 168 C236 212 204 240 165 240 C126 240 94 212 88 168 Z" fill="url(#pfCream)" />
+
+        <!-- Subtle Puffer Spots -->
+        <circle cx="118" cy="96" r="6" fill="#CA8A04" opacity="0.45" />
+        <circle cx="212" cy="96" r="6" fill="#CA8A04" opacity="0.45" />
+        <circle cx="165" cy="82" r="5" fill="#CA8A04" opacity="0.45" />
+
+        <!-- 6 INTERACTIVE FACIAL EXPRESSIONS -->
+        <g id="face-happy">
+          <g class="pf-eye-blink" style="transform-box: fill-box; transform-origin: center;">
+            <ellipse cx="128" cy="134" rx="10" ry="12" fill="#422006" />
+            <circle cx="124.5" cy="129.5" r="3.8" fill="#FFFFFF" />
+            <ellipse cx="202" cy="134" rx="10" ry="12" fill="#422006" />
+            <circle cx="198.5" cy="129.5" r="3.8" fill="#FFFFFF" />
+          </g>
+          <ellipse cx="108" cy="152" rx="8.5" ry="4.5" fill="#FB7185" opacity="0.65" />
+          <ellipse cx="222" cy="152" rx="8.5" ry="4.5" fill="#FB7185" opacity="0.65" />
+          <path d="M153 152 Q159 159 165 152 Q171 159 177 152" stroke="#713F12" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+        </g>
+
+        <g id="face-idle" hidden="hidden">
+          <g class="pf-eye-blink" style="transform-box: fill-box; transform-origin: center;">
+            <ellipse cx="128" cy="134" rx="9.5" ry="11" fill="#422006" />
+            <circle cx="125" cy="130" r="3.5" fill="#FFFFFF" />
+            <ellipse cx="202" cy="134" rx="9.5" ry="11" fill="#422006" />
+            <circle cx="199" cy="130" r="3.5" fill="#FFFFFF" />
+          </g>
+          <circle cx="165" cy="154" r="4.5" fill="#FB7185" stroke="#713F12" stroke-width="2" />
+        </g>
+
+        <g id="face-walking" hidden="hidden">
+          <ellipse cx="130" cy="134" rx="9" ry="10.5" fill="#422006" />
+          <circle cx="133" cy="130" r="3.2" fill="#FFFFFF" />
+          <ellipse cx="204" cy="134" rx="9" ry="10.5" fill="#422006" />
+          <circle cx="207" cy="130" r="3.2" fill="#FFFFFF" />
+          <circle cx="165" cy="154" r="3.8" fill="#713F12" />
+        </g>
+
+        <g id="face-working" hidden="hidden">
+          <path d="M116 124 L140 130" stroke="#713F12" stroke-width="3.5" stroke-linecap="round" />
+          <path d="M214 124 L190 130" stroke="#713F12" stroke-width="3.5" stroke-linecap="round" />
+          <ellipse cx="128" cy="136" rx="8.5" ry="8" fill="#422006" />
+          <circle cx="126" cy="133" r="2.5" fill="#FFFFFF" />
+          <ellipse cx="202" cy="136" rx="8.5" ry="8" fill="#422006" />
+          <circle cx="200" cy="133" r="2.5" fill="#FFFFFF" />
+          <line x1="156" y1="155" x2="174" y2="155" stroke="#713F12" stroke-width="3" stroke-linecap="round" />
+        </g>
+
+        <g id="face-alert" hidden="hidden">
+          <circle cx="128" cy="133" r="11.5" fill="#422006" />
+          <circle cx="128" cy="133" r="4.5" fill="#FFFFFF" />
+          <circle cx="202" cy="133" r="11.5" fill="#422006" />
+          <circle cx="202" cy="133" r="4.5" fill="#FFFFFF" />
+          <ellipse cx="165" cy="156" rx="5.5" ry="7" fill="#713F12" />
+        </g>
+
+        <g id="face-sleep" hidden="hidden">
+          <path d="M117 136 Q128 143 139 136" stroke="#713F12" stroke-width="3.5" stroke-linecap="round" fill="none" />
+          <path d="M191 136 Q202 143 213 136" stroke="#713F12" stroke-width="3.5" stroke-linecap="round" fill="none" />
+          <path d="M159 154 Q165 158 171 154" stroke="#713F12" stroke-width="2.8" stroke-linecap="round" fill="none" />
+          <text x="220" y="92" fill="#FEF08A" font-weight="700" font-size="16" class="pf-zzz">z</text>
+        </g>
+      </g>
+    </svg>
