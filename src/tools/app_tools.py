@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import configparser
+import os
+import re
+import shlex
 import shutil
 import subprocess
 import urllib.parse
+from pathlib import Path
 
 from src.ai.tools_registry import RiskLevel, ToolRegistry
 
@@ -28,6 +33,124 @@ _APP_ALIASES = {
 }
 
 
+def _desktop_entries() -> list[dict[str, str]]:
+    """Read launchable desktop entries from the user's XDG application paths."""
+    data_home = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share"))
+    data_dirs = os.getenv("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+    roots = [data_home / "applications"]
+    roots.extend(Path(p) / "applications" for p in data_dirs if p)
+    entries: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    for root in roots:
+        if not root.is_dir():
+            continue
+        try:
+            paths = sorted(root.glob("*.desktop"))
+        except OSError:
+            continue
+        for path in paths:
+            desktop_id = path.stem
+            if desktop_id in seen:
+                continue
+            seen.add(desktop_id)
+            parser = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                parser.read(path, encoding="utf-8")
+                section = parser["Desktop Entry"]
+                if section.get("Type", "Application") != "Application":
+                    continue
+                if section.getboolean("Hidden", fallback=False) or section.getboolean("NoDisplay", fallback=False):
+                    continue
+                name = section.get("Name", "").strip()
+                if not name:
+                    continue
+                entries.append(
+                    {
+                        "id": desktop_id,
+                        "name": name,
+                        "generic": section.get("GenericName", ""),
+                        "comment": section.get("Comment", ""),
+                        "keywords": section.get("Keywords", ""),
+                        "exec": section.get("Exec", ""),
+                        "try_exec": section.get("TryExec", ""),
+                    }
+                )
+            except (KeyError, OSError, configparser.Error, ValueError):
+                continue
+    return entries
+
+
+def search_installed_apps(query: str, limit: int = 12) -> str:
+    """Search installed graphical applications by name, description, or desktop ID."""
+    needle = query.strip().casefold()
+    if not needle:
+        return "Please provide an application name or search term."
+    limit = max(1, min(30, int(limit)))
+    entries = _desktop_entries()
+    ranked: list[tuple[int, dict[str, str]]] = []
+    for entry in entries:
+        haystack = " ".join(
+            entry[field] for field in ("name", "generic", "comment", "keywords", "id")
+        ).casefold()
+        if needle == entry["name"].casefold() or needle == entry["id"].casefold():
+            score = 0
+        elif entry["name"].casefold().startswith(needle):
+            score = 1
+        elif needle in haystack:
+            score = 2
+        else:
+            continue
+        ranked.append((score, entry))
+    ranked.sort(key=lambda pair: (pair[0], pair[1]["name"].casefold()))
+    if not ranked:
+        return f"No installed graphical applications matched '{query}'."
+    return "\n".join(
+        f"{entry['name']} [{entry['id']}]: {entry['comment'] or entry['generic'] or 'Installed application'}"
+        for _, entry in ranked[:limit]
+    )
+
+
+def _launch_desktop_entry(entry: dict[str, str]) -> str:
+    """Launch a desktop file through the desktop's application registry."""
+    desktop_id = entry["id"]
+    launcher = shutil.which("gtk-launch")
+    if launcher:
+        subprocess.Popen(
+            [launcher, desktop_id],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return f"Launched {entry['name']}."
+
+    exec_line = entry["exec"].strip()
+    if not exec_line:
+        return f"No launch command is available for {entry['name']}."
+    try:
+        argv = shlex.split(exec_line)
+    except ValueError as exc:
+        return f"Could not parse the desktop launch entry for {entry['name']}: {exc}"
+    cleaned: list[str] = []
+    for arg in argv:
+        value = re.sub(r"%[fFuUdDnNickvm]", "", arg)
+        if value:
+            cleaned.append(value)
+    if not cleaned:
+        return f"No launch command is available for {entry['name']}."
+    if entry["try_exec"] and not shutil.which(entry["try_exec"]):
+        return f"The required executable for {entry['name']} is not installed."
+    subprocess.Popen(
+        cleaned,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    return f"Launched {entry['name']}."
+
+
 def open_app(app_name: str) -> str:
     """Launch a desktop application by name."""
     raw = app_name.strip().lower()
@@ -44,6 +167,14 @@ def open_app(app_name: str) -> str:
                 start_new_session=True,
             )
             return f"Launched {exe}."
+    needle = raw.casefold()
+    matching = [
+        entry for entry in _desktop_entries()
+        if needle in (entry["name"] + " " + entry["generic"] + " " + entry["id"]).casefold()
+    ]
+    if matching:
+        matching.sort(key=lambda entry: (entry["name"].casefold() != needle, entry["name"].casefold()))
+        return _launch_desktop_entry(matching[0])
     return f"Could not find executable for '{app_name}'."
 
 
@@ -143,6 +274,45 @@ def play_youtube(query: str, browser: str = "") -> str:
     return open_url(f"https://www.youtube.com/results?search_query={encoded}", browser=browser)
 
 
+def compose_message(platform: str, recipient: str, message: str, subject: str = "") -> str:
+    """Open a prefilled message draft; sending remains an explicit user action."""
+    target = platform.strip().lower()
+    recipient = recipient.strip()
+    body = message.strip()
+    if not recipient or not body:
+        return "A recipient and message are required."
+
+    if target in ("email", "mail"):
+        query = urllib.parse.urlencode({"subject": subject.strip(), "body": body})
+        url = f"mailto:{urllib.parse.quote(recipient, safe='@.+-')}?{query}"
+    elif target in ("whatsapp", "whats app"):
+        if not re.fullmatch(r"[+()\-\s\d]+", recipient):
+            return "For WhatsApp, provide a phone number with country code (7–15 digits)."
+        phone = "".join(char for char in recipient if char.isdigit())
+        if not phone or len(phone) < 7 or len(phone) > 15:
+            return "For WhatsApp, provide a phone number with country code (7–15 digits)."
+        url = f"https://wa.me/{phone}?text={urllib.parse.quote(body)}"
+    elif target in ("telegram", "telegram username"):
+        username = recipient.removeprefix("@")
+        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+            return "For Telegram, provide a 5–32 character username using letters, numbers, or underscores."
+        url = f"https://t.me/{username}?text={urllib.parse.quote(body)}"
+    else:
+        return "Supported draft targets are email, WhatsApp, and Telegram."
+
+    opener = shutil.which("xdg-open")
+    if not opener:
+        return "xdg-open is not installed; the message draft was not opened."
+    subprocess.Popen(
+        [opener, url],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    return f"Opened a {target} draft for {recipient}. Review it and send it yourself; Doom did not send it."
+
+
 def open_tabs(browser: str = "", count: int = 1, urls: list[str] | None = None) -> str:
     """Open one or more new tabs in the requested or system default browser."""
     chosen: str | None = None
@@ -179,6 +349,20 @@ def open_tabs(browser: str = "", count: int = 1, urls: list[str] | None = None) 
 
 
 def register_app_tools(registry: ToolRegistry) -> None:
+    registry.register(
+        name="search_installed_apps",
+        description="Find installed graphical apps by name, description, category, or desktop entry ID.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Application or capability to search for"},
+                "limit": {"type": "integer", "description": "Maximum results (1-30, default 12)"},
+            },
+            "required": ["query"],
+        },
+        func=search_installed_apps,
+        risk=RiskLevel.SAFE,
+    )
     registry.register(
         name="open_app",
         description="Open a desktop application (e.g. firefox, code, konsole, dolphin).",
@@ -246,6 +430,25 @@ def register_app_tools(registry: ToolRegistry) -> None:
         },
         func=play_youtube,
         risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="compose_message",
+        description=(
+            "Open a prefilled email, WhatsApp, or Telegram draft for the user to review and send manually. "
+            "This tool never sends the message."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "platform": {"type": "string", "enum": ["email", "whatsapp", "telegram"]},
+                "recipient": {"type": "string", "description": "Email address, international phone number, or Telegram username"},
+                "message": {"type": "string", "description": "Draft message body"},
+                "subject": {"type": "string", "description": "Optional email subject"},
+            },
+            "required": ["platform", "recipient", "message"],
+        },
+        func=compose_message,
+        risk=RiskLevel.CONFIRM,
     )
     registry.register(
         name="open_tabs",

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import math
+import os
 import shutil
 import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +18,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, Q
 from PySide6.QtWidgets import QApplication
 
 from src.ai.tools_registry import RiskLevel, ToolRegistry
-from src.config import LOGS_DIR
+from src.config import LOGS_DIR, PROTECTED_FILES, load_settings, path_is_within_allowed_dirs
 
 
 class _ClipboardBridge(QObject):
@@ -73,7 +76,12 @@ def inspect_screen(active_window: bool = False) -> str:
     """Capture a silent screenshot of the desktop or active window so the AI can see it."""
     if not shutil.which("spectacle"):
         return "spectacle is not installed."
-    out_path = (LOGS_DIR / "last_screen.png").resolve()
+    try:
+        fd, raw_path = tempfile.mkstemp(prefix="doom-screen-", suffix=".png", dir=LOGS_DIR)
+        os.close(fd)
+    except OSError as exc:
+        return f"Could not create a temporary screenshot file: {exc}"
+    out_path = Path(raw_path).resolve()
     cmd = ["spectacle", "-a" if active_window else "-f", "-b", "-n", "-o", str(out_path)]
     try:
         res = subprocess.run(
@@ -84,11 +92,13 @@ def inspect_screen(active_window: bool = False) -> str:
             timeout=10,
         )
         if res.returncode != 0 or not out_path.is_file():
+            out_path.unlink(missing_ok=True)
             return f"Failed to capture screen: {res.stderr.strip()}"
         img = QImage(str(out_path))
         size_note = f" ({img.width()}x{img.height()})" if not img.isNull() else ""
         return f"Screenshot captured{size_note}. [SCREENSHOT_PATH:{out_path}]"
     except Exception as exc:
+        out_path.unlink(missing_ok=True)
         return f"Screen capture error: {exc}"
 
 
@@ -127,6 +137,10 @@ def create_drawing(
     if target.suffix.lower() != ".png":
         target = target.with_suffix(".png")
     target = target.resolve()
+    if target in PROTECTED_FILES:
+        return f"BLOCKED: {target.name} is a protected file and cannot be modified."
+    if not path_is_within_allowed_dirs(target, load_settings().allowed_dirs):
+        return f"Access denied: {target} is outside ALLOWED_DIRS."
 
     w = max(64, min(2560, int(width)))
     h = max(64, min(2560, int(height)))
@@ -217,6 +231,159 @@ def create_drawing(
     return msg
 
 
+def create_svg_drawing(
+    path: str,
+    shapes: list[dict[str, Any]],
+    width: int = 1200,
+    height: int = 800,
+    background: str = "#FFFFFF",
+    open_after: bool = True,
+) -> str:
+    """Create an editable, scalable SVG illustration using the same shape vocabulary as PNG drawing."""
+    target = Path(path).expanduser()
+    if target.suffix.lower() != ".svg":
+        target = target.with_suffix(".svg")
+    target = target.resolve()
+    if target in PROTECTED_FILES:
+        return f"BLOCKED: {target.name} is a protected file and cannot be modified."
+    if not path_is_within_allowed_dirs(target, load_settings().allowed_dirs):
+        return f"Access denied: {target} is outside ALLOWED_DIRS."
+
+    width = max(64, min(4096, int(width)))
+    height = max(64, min(4096, int(height)))
+    root = ET.Element(
+        "svg",
+        {
+            "xmlns": "http://www.w3.org/2000/svg",
+            "width": str(width),
+            "height": str(height),
+            "viewBox": f"0 0 {width} {height}",
+        },
+    )
+
+    def color(value: Any, fallback: str) -> str:
+        candidate = QColor(str(value))
+        return candidate.name() if candidate.isValid() else fallback
+
+    bg = QColor(background or "#FFFFFF")
+    ET.SubElement(
+        root,
+        "rect",
+        {
+            "width": "100%",
+            "height": "100%",
+            "fill": bg.name() if bg.isValid() else "#FFFFFF",
+        },
+    )
+
+    for item in shapes[:500]:
+        kind = str(item.get("type", "circle")).lower()
+        stroke = color(item.get("color", "#1E293B"), "#1E293B")
+        fill_value = item.get("fill")
+        fill = color(fill_value, "none") if fill_value else "none"
+        try:
+            x = float(item.get("x", width / 2))
+            y = float(item.get("y", height / 2))
+            stroke_width = max(0.0, min(100.0, float(item.get("stroke_width", 3))))
+            attrs = {"stroke": stroke, "stroke-width": str(stroke_width), "fill": fill}
+            if kind == "circle":
+                radius = max(0.0, float(item.get("r", item.get("radius", 60))))
+                ET.SubElement(root, "circle", {"cx": str(x), "cy": str(y), "r": str(radius), **attrs})
+            elif kind == "ellipse":
+                rx = max(0.0, float(item.get("rx", item.get("w", 100) / 2)))
+                ry = max(0.0, float(item.get("ry", item.get("h", 60) / 2)))
+                ET.SubElement(root, "ellipse", {"cx": str(x), "cy": str(y), "rx": str(rx), "ry": str(ry), **attrs})
+            elif kind in ("rect", "rectangle"):
+                rw = max(0.0, float(item.get("w", item.get("width", 120))))
+                rh = max(0.0, float(item.get("h", item.get("height", 80))))
+                radius = max(0.0, float(item.get("radius", 0)))
+                ET.SubElement(
+                    root,
+                    "rect",
+                    {"x": str(x), "y": str(y), "width": str(rw), "height": str(rh), "rx": str(radius), **attrs},
+                )
+            elif kind == "line":
+                ET.SubElement(
+                    root,
+                    "line",
+                    {"x1": str(x), "y1": str(y), "x2": str(float(item.get("x2", x + 100))),
+                     "y2": str(float(item.get("y2", y))), **attrs},
+                )
+            elif kind in ("triangle", "polygon"):
+                if kind == "triangle":
+                    size = float(item.get("size", 80))
+                    points = [
+                        (x, y - size * 0.6),
+                        (x - size * 0.55, y + size * 0.45),
+                        (x + size * 0.55, y + size * 0.45),
+                    ]
+                else:
+                    points = [(float(point[0]), float(point[1])) for point in item.get("points", [])]
+                if len(points) >= 2:
+                    ET.SubElement(
+                        root,
+                        "polygon",
+                        {"points": " ".join(f"{px},{py}" for px, py in points), **attrs},
+                    )
+            elif kind == "star":
+                radius = max(0.0, float(item.get("r", item.get("size", 70))))
+                points = []
+                for index in range(10):
+                    angle = math.radians(-90 + index * 36)
+                    current_radius = radius if index % 2 == 0 else radius * 0.42
+                    points.append(
+                        (x + current_radius * math.cos(angle), y + current_radius * math.sin(angle))
+                    )
+                ET.SubElement(
+                    root,
+                    "polygon",
+                    {"points": " ".join(f"{px},{py}" for px, py in points), **attrs},
+                )
+            elif kind == "heart":
+                scale = float(item.get("size", 70)) / 32.0
+                path_data = (
+                    f"M {x} {y + 10 * scale} "
+                    f"C {x - 22 * scale} {y - 6 * scale}, {x - 16 * scale} {y - 28 * scale}, {x} {y - 12 * scale} "
+                    f"C {x + 16 * scale} {y - 28 * scale}, {x + 22 * scale} {y - 6 * scale}, {x} {y + 10 * scale}"
+                )
+                ET.SubElement(root, "path", {"d": path_data, **attrs})
+            elif kind == "text":
+                text = ET.SubElement(
+                    root,
+                    "text",
+                    {
+                        "x": str(x),
+                        "y": str(y),
+                        "fill": stroke,
+                        "font-family": "sans-serif",
+                        "font-size": str(max(6, min(256, int(item.get("font_size", 22))))),
+                    },
+                )
+                text.text = str(item.get("text", ""))
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return f"Invalid geometry in SVG shape {kind!r}; drawing was not saved."
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        ET.ElementTree(root).write(target, encoding="utf-8", xml_declaration=True)
+    except OSError as exc:
+        return f"Failed to save SVG drawing to {target}: {exc}"
+
+    message = f"Saved editable SVG drawing ({width}x{height}, {min(len(shapes), 500)} shapes) to {target}."
+    if len(shapes) > 500:
+        message += " Only the first 500 shapes were included."
+    if open_after and shutil.which("xdg-open"):
+        subprocess.Popen(
+            ["xdg-open", str(target)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        message += " Opened in the default SVG application."
+    return message
+
+
 def register_desktop_tools(registry: ToolRegistry) -> None:
     registry.register(
         name="inspect_screen",
@@ -287,5 +454,30 @@ def register_desktop_tools(registry: ToolRegistry) -> None:
             "required": ["path", "shapes"],
         },
         func=create_drawing,
-        risk=RiskLevel.SAFE,
+        risk=RiskLevel.CONFIRM,
+    )
+    registry.register(
+        name="create_svg_drawing",
+        description=(
+            "Create an editable scalable SVG illustration. Shapes can be opened in Inkscape, Krita, "
+            "or the system's default SVG app."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Output .svg path"},
+                "shapes": {
+                    "type": "array",
+                    "description": "Shapes: circle, ellipse, rect, line, triangle, star, heart, polygon, or text",
+                    "items": {"type": "object"},
+                },
+                "width": {"type": "integer", "description": "Canvas width (64-4096, default 1200)"},
+                "height": {"type": "integer", "description": "Canvas height (64-4096, default 800)"},
+                "background": {"type": "string", "description": "Background color"},
+                "open_after": {"type": "boolean", "description": "Open the SVG after saving"},
+            },
+            "required": ["path", "shapes"],
+        },
+        func=create_svg_drawing,
+        risk=RiskLevel.CONFIRM,
     )

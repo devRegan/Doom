@@ -1,10 +1,9 @@
-"""Animated desktop character widget with procedural 60fps animations and optional asset loading."""
+"""Animated desktop character widget with efficient procedural animation and optional assets."""
 
 from __future__ import annotations
 
 import math
 import random
-from pathlib import Path
 
 from PySide6.QtCore import QElapsedTimer, Qt, QTimer, QPointF, QRectF, Signal
 from PySide6.QtGui import (
@@ -22,14 +21,25 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from src.config import ASSETS_DIR
 
-VALID_STATES = ("idle", "waving", "walking", "thinking", "talking", "happy", "error", "sleeping")
+VALID_STATES = (
+    "idle",
+    "waving",
+    "walking",
+    "thinking",
+    "talking",
+    "happy",
+    "excited",
+    "curious",
+    "error",
+    "sleeping",
+)
 
 
 class CharacterWidget(QWidget):
     """Renders an expressive animated companion character.
 
     Supports optional GIF files in assets/<state>.gif, falling back to a
-    smooth procedural QPainter vector character with 60 FPS animations.
+    frame-rate-aware procedural QPainter vector character.
     """
 
     clicked = Signal()
@@ -52,7 +62,10 @@ class CharacterWidget(QWidget):
         self._zzz_timer: float = 0.0
         self._tick: float = 0.0
         self._blink_timer: float = 0.0
+        self._next_blink_at: float = random.uniform(2.8, 5.0)
+        self._blink_length: float = 0.14
         self._is_blinking: bool = False
+        self._reduced_motion: bool = False
         self._particles: list[dict] = []
         self._pop_energy: float = 0.0
         self._frame_clock = QElapsedTimer()
@@ -77,7 +90,7 @@ class CharacterWidget(QWidget):
 
         self._anim_timer = QTimer(self)
         self._anim_timer.timeout.connect(self._on_tick)
-        self._anim_timer.start(40)  # 25 FPS idle: smooth yet light on XWayland
+        self._anim_timer.start(50)
 
     def _load_asset_gifs(self) -> None:
         if not ASSETS_DIR.exists():
@@ -96,6 +109,17 @@ class CharacterWidget(QWidget):
     def set_facing(self, direction: int) -> None:
         self._facing = 1 if direction >= 0 else -1
 
+    def set_reduced_motion(self, enabled: bool) -> None:
+        """Pause procedural movement while keeping state changes and repainting available."""
+        self._reduced_motion = enabled
+        if enabled:
+            self._anim_timer.stop()
+            self._particles.clear()
+            self.update()
+        elif self.isVisible() and not self._anim_timer.isActive():
+            self._frame_clock.restart()
+            self._anim_timer.start(50 if self._state in ("idle", "sleeping") else 25)
+
     def stop_animation(self) -> None:
         """Stop animation timer and any active GIFs."""
         self._anim_timer.stop()
@@ -105,8 +129,8 @@ class CharacterWidget(QWidget):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         self._frame_clock.restart()
-        if not self._anim_timer.isActive():
-            self._anim_timer.start(40 if self._state in ("idle", "sleeping") else 33)
+        if not self._reduced_motion and not self._anim_timer.isActive():
+            self._anim_timer.start(50 if self._state in ("idle", "sleeping") else 25)
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._anim_timer.stop()
@@ -139,22 +163,29 @@ class CharacterWidget(QWidget):
         self._state = state
         self._tick = 0.0
         self._pop_energy = 1.0
-        if self.isVisible():
-            self._anim_timer.setInterval(40 if state in ("idle", "sleeping") else 33)
+        if self._reduced_motion:
+            self._anim_timer.stop()
+        elif self.isVisible():
+            self._anim_timer.setInterval(50 if state in ("idle", "sleeping") else 25)
+            if not self._anim_timer.isActive():
+                self._anim_timer.start()
 
         # Spawn celebratory or error particles on state entry
-        if state == "happy":
-            for _ in range(10):
+        if state in ("happy", "excited"):
+            particle_count = 20 if state == "excited" else 10
+            colors = ["#FFD166", "#06D6A0", "#4CC9F0", "#FACC15", "#60A5FA"]
+            for _ in range(particle_count):
                 self._particles.append(
                     {
                         "x": 64 + random.uniform(-22, 22),
                         "y": 52 + random.uniform(-10, 10),
-                        "vx": random.uniform(-1.6, 1.6),
-                        "vy": random.uniform(-2.8, -1.0),
+                        "vx": random.uniform(-2.0, 2.0),
+                        "vy": random.uniform(-3.0, -0.8),
                         "life": 1.0,
-                        "color": random.choice(["#FFD166", "#06D6A0", "#4CC9F0", "#FF6B9D"]),
+                        "color": random.choice(colors),
                     }
                 )
+            self._particles = self._particles[-32:]
         elif state == "error":
             for _ in range(6):
                 self._particles.append(
@@ -167,6 +198,7 @@ class CharacterWidget(QWidget):
                         "color": "#FF595E",
                     }
                 )
+            self._particles = self._particles[-32:]
 
         # Switch to GIF if available for this state
         for m in self._movies.values():
@@ -214,12 +246,14 @@ class CharacterWidget(QWidget):
 
         # Natural blinking every 3-5 seconds
         self._blink_timer += dt
-        if not self._is_blinking and self._blink_timer > 3.2:
+        if not self._is_blinking and self._blink_timer >= self._next_blink_at:
             self._is_blinking = True
             self._blink_timer = 0.0
-        elif self._is_blinking and self._blink_timer > 0.14:
+        elif self._is_blinking and self._blink_timer >= self._blink_length:
             self._is_blinking = False
             self._blink_timer = 0.0
+            self._next_blink_at = random.uniform(2.8, 5.0)
+            self._blink_length = random.uniform(0.1, 0.17)
 
         # Update particles
         alive = []
@@ -252,6 +286,7 @@ class CharacterWidget(QWidget):
             self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        event.accept()
         if self._gif_label.isVisible():
             return
 
@@ -282,6 +317,13 @@ class CharacterWidget(QWidget):
         elif self._state == "happy":
             bob = -abs(math.sin(t * 8.0)) * 11.0
             tilt = math.sin(t * 8.0) * 6.0
+        elif self._state == "excited":
+            bob = -abs(math.sin(t * 11.0)) * 13.0
+            tilt = math.sin(t * 11.0) * 8.0
+            scale_y = 1.0 + abs(math.sin(t * 11.0)) * 0.04
+        elif self._state == "curious":
+            bob = math.sin(t * 2.2) * 2.0 - 2.0
+            tilt = math.sin(t * 1.5) * 5.0 - 7.0
         elif self._state == "error":
             cx += math.sin(t * 28.0) * 3.5
             bob = 2.0
@@ -292,16 +334,18 @@ class CharacterWidget(QWidget):
 
         # Aura color by state
         aura_colors = {
-            "idle": QColor(99, 102, 241, 70),
+            "idle": QColor(59, 130, 246, 70),
             "waving": QColor(56, 189, 248, 95),
             "walking": QColor(56, 189, 248, 80),
-            "thinking": QColor(168, 85, 247, 100),
+            "thinking": QColor(96, 165, 250, 100),
             "talking": QColor(52, 211, 153, 95),
             "happy": QColor(250, 204, 21, 105),
+            "excited": QColor(250, 204, 21, 120),
+            "curious": QColor(34, 211, 238, 95),
             "error": QColor(248, 113, 113, 105),
             "sleeping": QColor(59, 130, 246, 45),
         }
-        base_aura = QColor(aura_colors.get(self._state, QColor(99, 102, 241, 70)))
+        base_aura = QColor(aura_colors.get(self._state, QColor(59, 130, 246, 70)))
         if self._hover_amount > 0.01:
             base_aura.setAlpha(min(180, int(base_aura.alpha() + self._hover_amount * 45)))
         aura = QRadialGradient(cx, cy + bob, 48 + self._hover_amount * 5.0)
@@ -322,7 +366,7 @@ class CharacterWidget(QWidget):
             c.setAlphaF(max(0.0, min(1.0, p["life"])))
             if "text" in p:
                 painter.setPen(c)
-                painter.setFont(QFont("Sans Serif", int(9 + (1.0 - p["life"]) * 4), QFont.Weight.Bold))
+                painter.setFont(QFont("Noto Sans", int(9 + (1.0 - p["life"]) * 4), QFont.Weight.Bold))
                 painter.drawText(QPointF(p["x"], p["y"]), p["text"])
                 painter.setPen(Qt.PenStyle.NoPen)
             else:
@@ -344,11 +388,15 @@ class CharacterWidget(QWidget):
         painter.drawRoundedRect(QRectF(4 + foot_r, 26, 12, 9), 4, 4)
 
         # Antenna
-        ant_wiggle = math.sin(t * 5.0) * 3.0 if self._state in ("thinking", "happy") else math.sin(t * 2.0) * 1.0
+        ant_wiggle = (
+            math.sin(t * 5.0) * 3.0
+            if self._state in ("thinking", "happy", "excited", "curious")
+            else math.sin(t * 2.0) * 1.0
+        )
         painter.setPen(QPen(QColor("#94A3B8"), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         painter.drawLine(QPointF(0, -28), QPointF(ant_wiggle, -41))
-        tip_color = QColor("#FACC15") if self._state == "happy" else (
-            QColor("#C084FC") if self._state == "thinking" else (
+        tip_color = QColor("#FACC15") if self._state in ("happy", "excited") else (
+            QColor("#93C5FD") if self._state in ("thinking", "curious") else (
                 QColor("#F87171") if self._state == "error" else QColor("#38BDF8")
             )
         )
@@ -381,7 +429,7 @@ class CharacterWidget(QWidget):
         # Rosy cheeks
         painter.setPen(Qt.PenStyle.NoPen)
         cheek_alpha = 140 if self._state in ("happy", "waving", "talking") else 80
-        painter.setBrush(QColor(244, 114, 182, cheek_alpha))
+        painter.setBrush(QColor(251, 146, 60, cheek_alpha))
         painter.drawEllipse(QPointF(-15.0 + face_shift, 4.0), 3.6, 2.2)
         painter.drawEllipse(QPointF(15.0 + face_shift, 4.0), 3.6, 2.2)
 
@@ -390,7 +438,7 @@ class CharacterWidget(QWidget):
         left_x = -9.0 + face_shift
         right_x = 9.0 + face_shift
 
-        if self._state in ("happy", "waving"):
+        if self._state in ("happy", "waving", "excited"):
             # Happy ^ ^ arcs
             painter.setPen(QPen(QColor("#38BDF8"), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             for ex in (left_x, right_x):
@@ -409,11 +457,13 @@ class CharacterWidget(QWidget):
             painter.drawLine(QPointF(left_x - 4, eye_y + 1), QPointF(left_x + 4, eye_y + 1))
             painter.drawLine(QPointF(right_x - 4, eye_y + 1), QPointF(right_x + 4, eye_y + 1))
         else:
-            eye_color = QColor("#C084FC") if self._state == "thinking" else QColor("#38BDF8")
+            eye_color = QColor("#93C5FD") if self._state in ("thinking", "curious") else QColor("#38BDF8")
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(eye_color)
             look_x = self._eye_look_x if self._hovered else (math.sin(t * 0.9) * 1.1 if self._state == "idle" else 0.0)
-            look_y = self._eye_look_y if self._hovered else (-2.0 if self._state == "thinking" else 0.0)
+            look_y = self._eye_look_y if self._hovered else (
+                -2.0 if self._state in ("thinking", "curious") else 0.0
+            )
             painter.drawEllipse(QPointF(left_x + look_x, eye_y + look_y), 4.2, 5.2)
             painter.drawEllipse(QPointF(right_x + look_x, eye_y + look_y), 4.2, 5.2)
             # Eye shine
@@ -423,7 +473,9 @@ class CharacterWidget(QWidget):
 
             # Subtle eyebrows
             painter.setPen(QPen(QColor("#7DD3FC"), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            brow_tilt = 1.8 if self._state == "thinking" else 0.0
+            brow_tilt = 2.5 if self._state == "curious" else (
+                1.8 if self._state == "thinking" else 0.0
+            )
             painter.drawLine(QPointF(left_x - 4, eye_y - 8), QPointF(left_x + 4, eye_y - 8 - brow_tilt))
             painter.drawLine(QPointF(right_x - 4, eye_y - 8 + brow_tilt), QPointF(right_x + 4, eye_y - 8))
 
@@ -434,11 +486,14 @@ class CharacterWidget(QWidget):
             mouth_h = 2.0 + abs(math.sin(t * 16.0)) * 5.0
             painter.setBrush(QColor("#38BDF8"))
             painter.drawEllipse(QPointF(face_shift, mouth_y), 5.0, mouth_h)
-        elif self._state in ("happy", "waving"):
+        elif self._state in ("happy", "waving", "excited"):
             path = QPainterPath()
             path.moveTo(face_shift - 6, mouth_y - 1)
             path.quadTo(face_shift, mouth_y + 6, face_shift + 6, mouth_y - 1)
             painter.drawPath(path)
+        elif self._state == "curious":
+            painter.setBrush(QColor("#38BDF8"))
+            painter.drawEllipse(QPointF(face_shift, mouth_y + 1), 3.0, 4.0)
         elif self._state == "error":
             path = QPainterPath()
             path.moveTo(face_shift - 5, mouth_y + 3)
@@ -474,15 +529,20 @@ class CharacterWidget(QWidget):
             swing = math.sin(t * 9.0) * 8.0
             lx, ly = -36.0, 8.0 + swing
             rx, ry = 36.0, 8.0 - swing
-        elif self._state == "thinking":
+        elif self._state in ("thinking", "curious"):
             # One hand raised near chin
             rx, ry = 20.0, 14.0 + math.sin(t * 3.0) * 1.5
         elif self._state == "talking":
             lx, ly = -38.0, 4.0 + math.sin(t * 10.0) * 5.0
             rx, ry = 38.0, 4.0 + math.cos(t * 10.0) * 5.0
-        elif self._state == "happy":
+        elif self._state in ("happy", "excited"):
             lx, ly = -38.0, -18.0 + math.sin(t * 8.0) * 4.0
             rx, ry = 38.0, -18.0 + math.sin(t * 8.0) * 4.0
+            if self._state == "excited":
+                lx -= math.sin(t * 11.0) * 3.0
+                rx += math.sin(t * 11.0) * 3.0
+                ly -= abs(math.sin(t * 11.0)) * 5.0
+                ry -= abs(math.sin(t * 11.0)) * 5.0
         elif self._state == "error":
             lx, ly = -40.0, -6.0 + math.sin(t * 24.0) * 3.0
             rx, ry = 40.0, -6.0 - math.sin(t * 24.0) * 3.0

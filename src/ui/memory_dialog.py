@@ -42,6 +42,7 @@ class MemoryDialog(QDialog):
             }
             QLabel {
                 color: #94A3B8;
+                font-family: "Noto Sans";
                 font-size: 12px;
             }
             QTabWidget::pane {
@@ -69,6 +70,7 @@ class MemoryDialog(QDialog):
                 border: 1px solid #334155;
                 border-radius: 8px;
                 padding: 6px;
+                font-family: "Noto Sans";
                 font-size: 12px;
             }
             QListWidget::item {
@@ -85,6 +87,7 @@ class MemoryDialog(QDialog):
                 border: none;
                 border-radius: 7px;
                 padding: 7px 14px;
+                font-family: "Noto Sans";
                 font-weight: 600;
             }
             QPushButton:hover { background-color: #475569; }
@@ -191,7 +194,9 @@ class MemoryDialog(QDialog):
                     dt = datetime.datetime.fromisoformat(r["due_at"]).astimezone().strftime("%Y-%m-%d %H:%M")
                 except Exception:
                     dt = r["due_at"]
-                item = QListWidgetItem(f"#{r['id']} [{dt}] {r['message']}")
+                repeat = float(r.get("repeat_minutes") or 0)
+                repeat_note = f" (every {repeat:g} min)" if repeat else ""
+                item = QListWidgetItem(f"#{r['id']} [{dt}]{repeat_note} {r['message']}")
                 item.setData(Qt.ItemDataRole.UserRole, r["id"])
                 self.rem_list.addItem(item)
 

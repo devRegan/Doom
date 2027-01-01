@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import threading
 import time
 
 from PySide6.QtWidgets import QApplication
@@ -81,10 +85,133 @@ _CLICK_CODES: dict[str, str] = {
     "right": "0xC1",
     "middle": "0xC2",
 }
+_SCROLL_STEP_INTERVAL = 1 / 60
+
+_XTEST_LOCK = threading.Lock()
+_XTEST_BACKEND: "_XTestBackend | None" = None
+_XTEST_CHECKED = False
+
+
+class _XTestBackend:
+    """Low-overhead XTest pointer input for X11 and XWayland sessions."""
+
+    def __init__(self) -> None:
+        x11_path = ctypes.util.find_library("X11")
+        xtst_path = ctypes.util.find_library("Xtst")
+        if not x11_path or not xtst_path:
+            raise OSError("X11/XTest libraries are unavailable")
+
+        self._x11 = ctypes.CDLL(x11_path)
+        self._xtst = ctypes.CDLL(xtst_path)
+        self._x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        self._x11.XOpenDisplay.restype = ctypes.c_void_p
+        self._x11.XDefaultScreen.argtypes = [ctypes.c_void_p]
+        self._x11.XDefaultScreen.restype = ctypes.c_int
+        self._x11.XDisplayWidth.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        self._x11.XDisplayWidth.restype = ctypes.c_int
+        self._x11.XDisplayHeight.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        self._x11.XDisplayHeight.restype = ctypes.c_int
+        self._x11.XFlush.argtypes = [ctypes.c_void_p]
+        self._x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        self._xtst.XTestFakeMotionEvent.argtypes = [
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong
+        ]
+        self._xtst.XTestFakeMotionEvent.restype = ctypes.c_int
+        self._xtst.XTestFakeButtonEvent.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong
+        ]
+        self._xtst.XTestFakeButtonEvent.restype = ctypes.c_int
+        self._xtst.XTestQueryExtension.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+        ]
+        self._xtst.XTestQueryExtension.restype = ctypes.c_int
+
+        self._display = self._x11.XOpenDisplay(None)
+        if not self._display:
+            raise OSError("Could not connect to the X11/XWayland display")
+        event_base = ctypes.c_int()
+        error_base = ctypes.c_int()
+        major = ctypes.c_int()
+        minor = ctypes.c_int()
+        if not self._xtst.XTestQueryExtension(
+            self._display,
+            ctypes.byref(event_base),
+            ctypes.byref(error_base),
+            ctypes.byref(major),
+            ctypes.byref(minor),
+        ):
+            self._x11.XCloseDisplay(self._display)
+            raise OSError("The X11 server does not support the XTest extension")
+        screen = self._x11.XDefaultScreen(self._display)
+        self.width = self._x11.XDisplayWidth(self._display, screen)
+        self.height = self._x11.XDisplayHeight(self._display, screen)
+        if self.width <= 0 or self.height <= 0:
+            self._x11.XCloseDisplay(self._display)
+            raise OSError("The X11/XWayland display has invalid dimensions")
+
+    def move(self, x: int, y: int) -> bool:
+        with _XTEST_LOCK:
+            ok = self._xtst.XTestFakeMotionEvent(
+                self._display, -1, x, y, 0
+            )
+            self._x11.XFlush(self._display)
+            return bool(ok)
+
+    def button(self, button: int, pressed: bool) -> bool:
+        with _XTEST_LOCK:
+            ok = self._xtst.XTestFakeButtonEvent(
+                self._display, button, int(pressed), 0
+            )
+            self._x11.XFlush(self._display)
+            return bool(ok)
+
+
+def _get_xtest_backend() -> _XTestBackend | None:
+    """Connect once to XTest when a usable X11/XWayland display is available."""
+    global _XTEST_BACKEND, _XTEST_CHECKED
+    if not _XTEST_CHECKED:
+        try:
+            _XTEST_BACKEND = _XTestBackend()
+        except OSError:
+            _XTEST_BACKEND = None
+        _XTEST_CHECKED = True
+    return _XTEST_BACKEND
+
+
+def _selected_xtest_backend() -> _XTestBackend | None:
+    """Prefer XTest only on X11; Wayland defaults to its system-wide ydotool backend."""
+    choice = os.getenv("DOOM_INPUT_BACKEND", "auto").strip().lower()
+    if choice not in ("auto", "xtest", "ydotool"):
+        choice = "auto"
+    if choice == "ydotool":
+        return None
+    if choice == "auto" and os.getenv("XDG_SESSION_TYPE", "").lower() == "wayland":
+        return None
+    return _get_xtest_backend()
+
+
+def mouse_backend_name() -> str:
+    """Describe the selected mouse input backend without injecting any events."""
+    if _selected_xtest_backend() is not None:
+        return "XTest (X11)"
+    if shutil.which("ydotool"):
+        return "ydotool"
+    return "unavailable"
+
+
+def _has_mouse_backend() -> bool:
+    return _selected_xtest_backend() is not None or shutil.which("ydotool") is not None
 
 
 def _screen_size() -> tuple[int, int]:
-    """Return primary screen (width, height) in pixels."""
+    """Return the active X11/XWayland desktop size, or the Qt primary screen size."""
+    backend = _selected_xtest_backend()
+    if backend is not None:
+        return backend.width, backend.height
     app = QApplication.instance()
     if app is not None:
         screen = app.primaryScreen()
@@ -107,13 +234,22 @@ def _ydotool_has_abs() -> bool:
                 return True
             elif in_ydotool and not line.strip():
                 in_ydotool = False
-    except Exception:
-        pass
+    except OSError:
+        return False
     return False
 
 
+def ydotool_absolute_supported() -> bool:
+    """Report whether the active ydotoold virtual device advertises absolute coordinates."""
+    return _ydotool_has_abs()
+
+
 def _move_pixels(px: int, py: int) -> tuple[bool, str]:
-    """Move OS cursor to pixel (px, py) using absolute EV_ABS if available, else relative homing."""
+    """Move the OS cursor with XTest when available, falling back to ydotool."""
+    backend = _selected_xtest_backend()
+    if backend is not None and backend.move(px, py):
+        return True, ""
+
     if _ydotool_has_abs():
         res = subprocess.run(
             ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)],
@@ -126,13 +262,15 @@ def _move_pixels(px: int, py: int) -> tuple[bool, str]:
 
     # Fallback for relative-only ydotoold: home to top-left (0, 0), then step smoothly to (px, py)
     # so KDE pointer acceleration doesn't overshoot a single large jump.
-    subprocess.run(
+    home_res = subprocess.run(
         ["ydotool", "mousemove", "--", "-4000", "-4000"],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         timeout=5,
     )
+    if home_res.returncode != 0:
+        return False, home_res.stderr.strip()
     time.sleep(0.02)
 
     chunks = max(1, min(30, max(abs(px), abs(py)) // 60))
@@ -155,61 +293,158 @@ def _move_pixels(px: int, py: int) -> tuple[bool, str]:
     return True, ""
 
 
+def _normalized_to_pixels(x: int, y: int, width: int, height: int) -> tuple[int, int]:
+    """Convert normalized screen coordinates to pixels inside the screen bounds."""
+    return (
+        min(width - 1, int(x / 1000.0 * width)),
+        min(height - 1, int(y / 1000.0 * height)),
+    )
+
+
 def move_cursor(x: int, y: int) -> str:
     """Move the OS mouse cursor using normalized 0..1000 screen coordinates."""
-    if not shutil.which("ydotool"):
-        return "ydotool is not installed."
+    if not _has_mouse_backend():
+        return "No supported mouse input backend is available (XTest or ydotool)."
     nx = max(0, min(1000, int(x)))
     ny = max(0, min(1000, int(y)))
     sw, sh = _screen_size()
-    px = int(nx / 1000.0 * sw)
-    py = int(ny / 1000.0 * sh)
+    px, py = _normalized_to_pixels(nx, ny, sw, sh)
     try:
         ok, err = _move_pixels(px, py)
         if not ok:
             return f"ydotool mousemove failed: {err}"
-        return f"Moved cursor to ({nx}, {ny}) -> ({px}px, {py}px)."
+        backend = _selected_xtest_backend()
+        backend_name = "XTest" if backend is not None else (
+            "ydotool absolute" if _ydotool_has_abs() else "ydotool relative"
+        )
+        return f"Moved cursor to ({nx}, {ny}) -> ({px}px, {py}px) using {backend_name}."
     except Exception as exc:
         return f"Failed to move cursor: {exc}"
 
 
-def click_screen(x: int, y: int, button: str = "left", double: bool = False) -> str:
-    """Move the OS cursor to (x, y) and perform a full click (down+up) safely."""
-    if not shutil.which("ydotool"):
-        return "ydotool is not installed."
+def click_screen(
+    x: int,
+    y: int,
+    button: str = "left",
+    double: bool = False,
+    modifiers: list[str] | None = None,
+) -> str:
+    """Move the OS cursor to (x, y) and click, optionally holding selection modifiers."""
+    if not _has_mouse_backend():
+        return "No supported mouse input backend is available (XTest or ydotool)."
     btn = button.strip().lower()
     code = _CLICK_CODES.get(btn)
     if not code:
         return f"Unsupported button '{button}'. Use 'left', 'right', or 'middle'."
 
+    modifier_codes: list[int] = []
+    for modifier in modifiers or []:
+        key = modifier.strip().lower()
+        if key not in ("ctrl", "control", "shift", "alt", "super", "meta"):
+            return f"Unsupported modifier '{modifier}'. Use ctrl, shift, alt, or super."
+        modifier_code = _KEYCODES[key]
+        if modifier_code not in modifier_codes:
+            modifier_codes.append(modifier_code)
+
     move_res = move_cursor(x, y)
     if not move_res.startswith("Moved cursor"):
         return move_res
+
+    xtest_backend = _selected_xtest_backend()
+    use_xtest_click = xtest_backend is not None and not modifier_codes
+    if not use_xtest_click and not shutil.which("ydotool"):
+        return "ydotool is required for modifier-clicks in this session."
 
     cmd = ["ydotool", "click"]
     if double:
         cmd.extend(["-r", "2"])
     cmd.append(code)
+    failure: str | None = None
+    release_failure: str | None = None
+    modifiers_may_be_held = False
+    button_may_be_held = False
     try:
-        res = subprocess.run(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if res.returncode != 0:
-            return f"ydotool click failed: {res.stderr.strip()}"
-        kind = "Double-clicked" if double else "Clicked"
-        return f"{kind} {btn} button at ({max(0, int(x))}, {max(0, int(y))})."
+        if use_xtest_click:
+            button_code = {"left": 1, "middle": 2, "right": 3}[btn]
+            clicks = 2 if double else 1
+            for click_index in range(clicks):
+                if not xtest_backend.button(button_code, True):
+                    failure = "XTest mouse-button press failed."
+                    break
+                button_may_be_held = True
+                time.sleep(0.035)
+                if not xtest_backend.button(button_code, False):
+                    release_failure = "XTest mouse-button release failed."
+                    break
+                button_may_be_held = False
+                if click_index + 1 < clicks:
+                    time.sleep(0.08)
+        elif modifier_codes:
+            modifiers_may_be_held = True
+            press = subprocess.run(
+                ["ydotool", "key", *(f"{key}:1" for key in modifier_codes)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if press.returncode != 0:
+                failure = f"ydotool modifier press failed: {press.stderr.strip()}"
+            else:
+                res = subprocess.run(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if res.returncode != 0:
+                    failure = f"ydotool click failed: {res.stderr.strip()}"
+        else:
+            res = subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if res.returncode != 0:
+                failure = f"ydotool click failed: {res.stderr.strip()}"
     except Exception as exc:
-        return f"Failed to click: {exc}"
+        failure = f"Failed to click: {exc}"
+    finally:
+        if button_may_be_held and xtest_backend is not None:
+            if not xtest_backend.button({"left": 1, "middle": 2, "right": 3}[btn], False):
+                release_failure = "XTest mouse-button release failed."
+        if modifiers_may_be_held:
+            try:
+                release = subprocess.run(
+                    ["ydotool", "key", *(f"{key}:0" for key in reversed(modifier_codes))],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if release.returncode != 0:
+                    release_failure = f"ydotool modifier release failed: {release.stderr.strip()}"
+            except Exception as exc:
+                release_failure = f"Failed to release click modifiers: {exc}"
+
+    if failure and release_failure:
+        return f"{failure}; {release_failure}"
+    if failure:
+        return failure
+    if release_failure:
+        return release_failure
+    kind = "Double-clicked" if double else "Clicked"
+    suffix = f" with {', '.join(modifiers or [])}" if modifier_codes else ""
+    return f"{kind} {btn} button at ({max(0, int(x))}, {max(0, int(y))}){suffix}."
 
 
 def scroll_screen(amount: int, x: int | None = None, y: int | None = None) -> str:
     """Scroll the mouse wheel vertically (positive=up, negative=down), optionally at (x, y)."""
-    if not shutil.which("ydotool"):
-        return "ydotool is not installed."
+    if not _has_mouse_backend():
+        return "No supported mouse input backend is available (XTest or ydotool)."
     if x is not None and y is not None:
         move_res = move_cursor(x, y)
         if not move_res.startswith("Moved cursor"):
@@ -220,6 +455,20 @@ def scroll_screen(amount: int, x: int | None = None, y: int | None = None) -> st
         return "Scrolled 0."
     unit = 1 if steps > 0 else -1
     try:
+        backend = _selected_xtest_backend()
+        if backend is not None:
+            button_code = 4 if unit > 0 else 5
+            for _ in range(abs(steps)):
+                if not backend.button(button_code, True):
+                    return "XTest mouse-wheel press failed."
+                if not backend.button(button_code, False):
+                    return "XTest mouse-wheel release failed."
+                time.sleep(_SCROLL_STEP_INTERVAL)
+            direction = "up" if steps > 0 else "down"
+            return f"Scrolled {direction} by {abs(steps)} using XTest."
+
+        if not shutil.which("ydotool"):
+            return "ydotool is not installed."
         for _ in range(abs(steps)):
             res = subprocess.run(
                 ["ydotool", "mousemove", "-w", "--", "0", str(unit)],
@@ -230,7 +479,7 @@ def scroll_screen(amount: int, x: int | None = None, y: int | None = None) -> st
             )
             if res.returncode != 0:
                 return f"ydotool scroll failed: {res.stderr.strip()}"
-            time.sleep(0.035)
+            time.sleep(_SCROLL_STEP_INTERVAL)
         direction = "up" if steps > 0 else "down"
         return f"Scrolled {direction} by {abs(steps)}."
     except Exception as exc:
@@ -239,8 +488,8 @@ def scroll_screen(amount: int, x: int | None = None, y: int | None = None) -> st
 
 def drag_screen(start_x: int, start_y: int, end_x: int, end_y: int) -> str:
     """Press left button at (start_x, start_y), drag smoothly to (end_x, end_y), and always release."""
-    if not shutil.which("ydotool"):
-        return "ydotool is not installed."
+    if not _has_mouse_backend():
+        return "No supported mouse input backend is available (XTest or ydotool)."
     sx = max(0, min(1000, int(start_x)))
     sy = max(0, min(1000, int(start_y)))
     ex = max(0, min(1000, int(end_x)))
@@ -251,55 +500,98 @@ def drag_screen(start_x: int, start_y: int, end_x: int, end_y: int) -> str:
         return move_res
 
     sw, sh = _screen_size()
-    down_ok = False
+    start_px, start_py = _normalized_to_pixels(sx, sy, sw, sh)
+    end_px, end_py = _normalized_to_pixels(ex, ey, sw, sh)
+    down_attempted = False
+    failure: str | None = None
+    release_failure: str | None = None
+    backend = _selected_xtest_backend()
     try:
-        res_down = subprocess.run(
-            ["ydotool", "click", "0x40"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if res_down.returncode != 0:
-            return f"ydotool mouse down failed: {res_down.stderr.strip()}"
-        down_ok = True
-        time.sleep(0.12)
-
-        has_abs = _ydotool_has_abs()
-        steps = 20
-        prev_px = int((sx / 1000.0) * sw)
-        prev_py = int((sy / 1000.0) * sh)
-        for i in range(1, steps + 1):
-            t = i / steps
-            px = int(((sx + (ex - sx) * t) / 1000.0) * sw)
-            py = int(((sy + (ey - sy) * t) / 1000.0) * sh)
-            if has_abs:
-                cmd = ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)]
-            else:
-                cmd = ["ydotool", "mousemove", "--", str(px - prev_px), str(py - prev_py)]
-            subprocess.run(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-            prev_px, prev_py = px, py
-            time.sleep(0.018)
-
-        time.sleep(0.06)
-        return f"Dragged from ({sx}, {sy}) to ({ex}, {ey})."
-    except Exception as exc:
-        return f"Failed to drag: {exc}"
-    finally:
-        if down_ok:
-            subprocess.run(
-                ["ydotool", "click", "0x80"],
+        down_attempted = True
+        if backend is not None:
+            if not backend.button(1, True):
+                failure = "XTest mouse down failed."
+        else:
+            res_down = subprocess.run(
+                ["ydotool", "click", "0x40"],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=5,
             )
+            if res_down.returncode != 0:
+                failure = f"ydotool mouse down failed: {res_down.stderr.strip()}"
+
+        if failure is None:
+            time.sleep(0.16)
+
+            has_abs = _ydotool_has_abs() if backend is None else False
+            distance = max(abs(end_px - start_px), abs(end_py - start_py))
+            steps = max(20, min(80, distance // 20))
+            prev_px = start_px
+            prev_py = start_py
+            for i in range(1, steps + 1):
+                t = i / steps
+                px = round(start_px + (end_px - start_px) * t)
+                py = round(start_py + (end_py - start_py) * t)
+                if backend is not None:
+                    if not backend.move(px, py):
+                        failure = f"XTest drag movement failed at step {i}/{steps}."
+                        break
+                elif has_abs:
+                    cmd = ["ydotool", "mousemove", "--absolute", "-x", str(px), "-y", str(py)]
+                else:
+                    cmd = ["ydotool", "mousemove", "--", str(px - prev_px), str(py - prev_py)]
+                if backend is None:
+                    res_move = subprocess.run(
+                        cmd,
+                        stdin=subprocess.DEVNULL,
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                    )
+                    if res_move.returncode != 0:
+                        failure = (
+                            f"ydotool drag movement failed at step {i}/{steps}: "
+                            f"{res_move.stderr.strip()}"
+                        )
+                        break
+                prev_px, prev_py = px, py
+                time.sleep(0.02)
+
+            if failure is None:
+                time.sleep(0.1)
+    except Exception as exc:
+        failure = f"Failed to drag: {exc}"
+    finally:
+        if down_attempted:
+            try:
+                if backend is not None:
+                    if not backend.button(1, False):
+                        release_failure = "XTest mouse release failed."
+                else:
+                    release = subprocess.run(
+                        ["ydotool", "click", "0x80"],
+                        stdin=subprocess.DEVNULL,
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+                    if release.returncode != 0:
+                        release_failure = f"ydotool mouse release failed: {release.stderr.strip()}"
+            except Exception as exc:
+                release_failure = f"Failed to release mouse button: {exc}"
+
+    if failure and release_failure:
+        return f"{failure}; {release_failure}"
+    if failure:
+        return failure
+    if release_failure:
+        return release_failure
+    backend_name = "XTest" if backend is not None else (
+        "ydotool absolute" if has_abs else "ydotool relative"
+    )
+    return f"Dragged from ({sx}, {sy}) to ({ex}, {ey}) using {backend_name}."
 
 
 def type_text(text: str) -> str:
@@ -398,7 +690,7 @@ def register_input_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="click_screen",
-        description="Move the OS cursor to normalized (x, y) in 0..1000 space and perform a mouse click.",
+        description="Move the OS cursor to normalized (x, y) in 0..1000 space and click; use ctrl/shift modifiers to select multiple files.",
         parameters={
             "type": "object",
             "properties": {
@@ -406,6 +698,11 @@ def register_input_tools(registry: ToolRegistry) -> None:
                 "y": {"type": "integer", "description": "Normalized Y coordinate (0..1000)"},
                 "button": {"type": "string", "description": "'left' (default), 'right', or 'middle'"},
                 "double": {"type": "boolean", "description": "True for double-click (default false)"},
+                "modifiers": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": ["ctrl", "shift", "alt", "super"]},
+                    "description": "Optional keys held during the click (e.g. ['ctrl'] to add a file to the selection).",
+                },
             },
             "required": ["x", "y"],
         },

@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import datetime
+import getpass
 import os
 import platform
 import re
+import resource
+import shutil
 import signal
 import subprocess
+from pathlib import Path
 
 from src.ai.tools_registry import RiskLevel, ToolRegistry
+from src.config import LOGS_DIR, load_settings
 
 # Patterns for obviously destructive shell commands that are always blocked.
 _BLOCKED_PATTERNS = [
@@ -23,6 +28,7 @@ _BLOCKED_PATTERNS = [
     re.compile(r"\bydotool\s+(mousedown|click\s+0x40|mousemove)\b"),
     re.compile(r"\bpyautogui\.(mouseDown|click|moveTo)\b"),
 ]
+_DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "doom.db"
 
 
 def get_current_time() -> str:
@@ -38,6 +44,269 @@ def get_system_info() -> str:
         f"Machine: {platform.machine()} | "
         f"Python: {platform.python_version()}"
     )
+
+
+def get_system_status() -> str:
+    """Summarize current-user system memory, home-disk capacity, battery, and desktop session."""
+    memory: dict[str, int] = {}
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+            key, separator, value = line.partition(":")
+            if separator and key in ("MemTotal", "MemAvailable"):
+                memory[key] = int(value.strip().split()[0]) * 1024
+    except (OSError, ValueError, IndexError):
+        memory = {}
+
+    if "MemTotal" in memory and "MemAvailable" in memory:
+        used = memory["MemTotal"] - memory["MemAvailable"]
+        memory_status = (
+            f"{used / (1024 ** 3):.1f} / {memory['MemTotal'] / (1024 ** 3):.1f} GiB used "
+            f"({used / memory['MemTotal'] * 100:.0f}%)"
+        )
+    else:
+        memory_status = "unavailable"
+
+    try:
+        disk = shutil.disk_usage(Path.home())
+        disk_status = (
+            f"{disk.free / (1024 ** 3):.1f} GiB free of {disk.total / (1024 ** 3):.1f} GiB"
+        )
+    except OSError:
+        disk_status = "unavailable"
+
+    battery_status = "not detected"
+    power_root = Path("/sys/class/power_supply")
+    if power_root.is_dir():
+        for supply in power_root.glob("*"):
+            try:
+                if (supply / "type").read_text(encoding="ascii").strip() != "Battery":
+                    continue
+                capacity = (supply / "capacity").read_text(encoding="ascii").strip()
+                state_path = supply / "status"
+                state = state_path.read_text(encoding="ascii").strip() if state_path.is_file() else "unknown"
+                battery_status = f"{capacity}% ({state})"
+                break
+            except (OSError, ValueError):
+                continue
+
+    return (
+        f"System memory: {memory_status}\n"
+        f"Home filesystem: {disk_status}\n"
+        f"Battery: {battery_status}\n"
+        f"Desktop session: {os.getenv('XDG_SESSION_TYPE', 'unknown')} "
+        f"({os.getenv('XDG_CURRENT_DESKTOP', 'unknown')})"
+    )
+
+
+def get_resource_usage() -> str:
+    """Report Doom's current process RSS and local database/log storage footprint."""
+    current_rss: str
+    try:
+        resident_pages = int(Path("/proc/self/statm").read_text(encoding="ascii").split()[1])
+        page_size = int(os.sysconf("SC_PAGE_SIZE"))
+        current_rss = f"{resident_pages * page_size / (1024 * 1024):.1f} MiB"
+    except (OSError, ValueError, IndexError):
+        current_rss = "unavailable"
+
+    peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    persistent_sizes = {"SQLite data": 0, "action logs": 0}
+    for path in (_DATABASE_PATH, Path(f"{_DATABASE_PATH}-wal"), Path(f"{_DATABASE_PATH}-shm")):
+        try:
+            persistent_sizes["SQLite data"] += path.stat().st_size
+        except FileNotFoundError:
+            continue
+    if LOGS_DIR.exists():
+        for path in LOGS_DIR.glob("actions.log*"):
+            try:
+                persistent_sizes["action logs"] += path.stat().st_size
+            except FileNotFoundError:
+                continue
+    return (
+        f"Doom process RSS: {current_rss}\n"
+        f"Peak process RSS: {peak_rss:.1f} MiB\n"
+        f"SQLite data (database + WAL): {persistent_sizes['SQLite data'] / (1024 * 1024):.2f} MiB\n"
+        f"Action logs: {persistent_sizes['action logs'] / (1024 * 1024):.2f} MiB\n"
+        "RSS measures this process only; it does not include GPU memory or system file cache."
+    )
+
+
+def get_permission_status() -> str:
+    """Explain Doom's current user-level file and desktop-input access."""
+    settings = load_settings()
+    user = getpass.getuser()
+    euid = os.geteuid()
+    allowed_roots = "\n".join(f"- {directory}" for directory in settings.allowed_dirs)
+    ydotool_installed = shutil.which("ydotool") is not None
+    ydotoold_installed = shutil.which("ydotoold") is not None
+    uinput_writable = os.access("/dev/uinput", os.W_OK)
+    ydotoold_running: bool | None = False
+    try:
+        for process_dir in Path("/proc").iterdir():
+            if process_dir.name.isdigit():
+                try:
+                    if (process_dir / "comm").read_text(encoding="utf-8").strip() == "ydotoold":
+                        ydotoold_running = True
+                        break
+                except OSError:
+                    continue
+    except OSError:
+        ydotoold_running = None
+    from src.tools.input_tools import mouse_backend_name, ydotool_absolute_supported
+
+    mouse_backend = mouse_backend_name()
+    ydotool_absolute = ydotool_absolute_supported()
+    ydotoold_status = "unknown" if ydotoold_running is None else ("yes" if ydotoold_running else "no")
+    return (
+        f"Running as: {user} (effective UID {euid})\n"
+        f"Elevated/root: {'yes' if euid == 0 else 'no'}\n"
+        f"File access roots:\n{allowed_roots}\n"
+        f"ydotool installed: {'yes' if ydotool_installed else 'no'}\n"
+        f"ydotoold installed: {'yes' if ydotoold_installed else 'no'}\n"
+        f"ydotoold running: {ydotoold_status}\n"
+        f"ydotoold absolute pointer support: {'yes' if ydotool_absolute else 'no'}\n"
+        f"Selected mouse backend: {mouse_backend}\n"
+        f"/dev/uinput writable by Doom: {'yes' if uinput_writable else 'no'}\n"
+        "Doom cannot bypass operating-system permissions or access root-owned resources "
+        "without a separately authorized administrative operation.\n"
+        + (
+            "For accurate Wayland cursor positioning, ydotoold needs to be started with --touch-on (-T); "
+            "restarting its service may be required."
+            if ydotool_installed and ydotoold_running and not ydotool_absolute
+            else ""
+        )
+    )
+
+
+def _system_settings_modules() -> tuple[list[tuple[str, str]], str]:
+    """Return installed KDE settings modules and a diagnostic if discovery fails."""
+    executable = shutil.which("systemsettings")
+    if not executable:
+        return [], "KDE System Settings is not installed."
+    try:
+        result = subprocess.run(
+            [executable, "--list"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return [], f"Could not list KDE settings modules: {exc}"
+    if result.returncode != 0:
+        return [], result.stderr.strip() or "KDE System Settings module discovery failed."
+
+    modules: list[tuple[str, str]] = []
+    for line in result.stdout.splitlines():
+        match = re.match(r"^\s*([A-Za-z0-9_.-]+)\s+-\s+(.+?)\s*$", line)
+        if match:
+            modules.append((match.group(1), match.group(2)))
+    return modules, ""
+
+
+def search_system_settings(query: str, limit: int = 12) -> str:
+    """Search installed KDE System Settings pages without changing settings."""
+    needle = query.strip().casefold()
+    if not needle:
+        return "Please provide a setting or topic to search for."
+    modules, error = _system_settings_modules()
+    if error:
+        return error
+    matches = [
+        (module, title)
+        for module, title in modules
+        if needle in module.casefold() or needle in title.casefold()
+    ]
+    if not matches:
+        return f"No installed KDE settings pages matched '{query}'."
+    count = max(1, min(30, int(limit)))
+    return "\n".join(f"{module}: {title}" for module, title in matches[:count])
+
+
+def open_system_settings(module_or_query: str = "") -> str:
+    """Open KDE System Settings or one verified settings module."""
+    executable = shutil.which("systemsettings")
+    if not executable:
+        return "KDE System Settings is not installed."
+    query = module_or_query.strip()
+    args = [executable]
+    if query:
+        modules, error = _system_settings_modules()
+        if error:
+            return error
+        exact = [(module, title) for module, title in modules if module.casefold() == query.casefold()]
+        matches = exact or [
+            (module, title)
+            for module, title in modules
+            if query.casefold() in module.casefold() or query.casefold() in title.casefold()
+        ]
+        if not matches:
+            return f"No installed KDE settings page matched '{query}'."
+        if len(matches) > 1 and not exact:
+            choices = "\n".join(f"{module}: {title}" for module, title in matches[:8])
+            return f"That setting search is ambiguous. Choose a module:\n{choices}"
+        args.append(matches[0][0])
+    try:
+        subprocess.Popen(
+            args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return f"Opened KDE System Settings{f' ({query})' if query else ''}."
+    except OSError as exc:
+        return f"Could not open KDE System Settings: {exc}"
+
+
+def set_gsettings_setting(schema: str, key: str, value: str) -> str:
+    """Set a current-user GSettings value after checking the schema and key exist."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", schema) or not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+        return "Invalid GSettings schema or key."
+    executable = shutil.which("gsettings")
+    if not executable:
+        return "gsettings is not installed."
+    if not value.strip():
+        return "A non-empty GSettings value is required."
+    try:
+        previous = subprocess.run(
+            [executable, "get", schema, key],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        ).stdout.strip()
+        subprocess.run(
+            [executable, "range", schema, key],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        subprocess.run(
+            [executable, "set", schema, key, value],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        current = subprocess.run(
+            [executable, "get", schema, key],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        ).stdout.strip()
+        return f"Updated user setting {schema} / {key}: {previous} -> {current}."
+    except subprocess.CalledProcessError as exc:
+        details = (exc.stderr or exc.stdout or str(exc)).strip()
+        return f"GSettings update failed: {details}"
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"GSettings update failed: {exc}"
 
 
 def send_notification(title: str, message: str) -> str:
@@ -105,6 +374,69 @@ def register_system_tools(registry: ToolRegistry) -> None:
         risk=RiskLevel.SAFE,
     )
     registry.register(
+        name="get_system_status",
+        description="Report system memory, home-disk space, battery, and desktop session status.",
+        parameters={"type": "object", "properties": {}, "required": []},
+        func=get_system_status,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="get_resource_usage",
+        description="Report Doom's process memory use and local database/log disk size.",
+        parameters={"type": "object", "properties": {}, "required": []},
+        func=get_resource_usage,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="get_permission_status",
+        description="Explain Doom's current user-level file, privilege, and desktop-input access.",
+        parameters={"type": "object", "properties": {}, "required": []},
+        func=get_permission_status,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="search_system_settings",
+        description="Search installed KDE System Settings pages by setting name or topic.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Setting topic such as mouse, display, theme, or network"},
+                "limit": {"type": "integer", "description": "Maximum results (1-30, default 12)"},
+            },
+            "required": ["query"],
+        },
+        func=search_system_settings,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="open_system_settings",
+        description="Open KDE System Settings, optionally directly to a verified module ID or unique search result.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "module_or_query": {"type": "string", "description": "Optional exact module ID or unique settings topic"},
+            },
+            "required": [],
+        },
+        func=open_system_settings,
+        risk=RiskLevel.SAFE,
+    )
+    registry.register(
+        name="set_gsettings_setting",
+        description="Change one validated current-user GSettings key. Requires confirmation; does not grant admin access.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "schema": {"type": "string", "description": "GSettings schema name"},
+                "key": {"type": "string", "description": "Setting key within the schema"},
+                "value": {"type": "string", "description": "GSettings-typed value, e.g. true, 25, or 'prefer-dark'"},
+            },
+            "required": ["schema", "key", "value"],
+        },
+        func=set_gsettings_setting,
+        risk=RiskLevel.CONFIRM,
+    )
+    registry.register(
         name="send_notification",
         description="Show a desktop notification on KDE Plasma.",
         parameters={
@@ -120,7 +452,7 @@ def register_system_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="run_terminal_command",
-        description="Run a terminal bash command on the PC (always asks user confirmation first).",
+        description="Run a non-destructive terminal command as the logged-in user; Safe Mode asks for confirmation.",
         parameters={
             "type": "object",
             "properties": {

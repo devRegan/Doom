@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 
+from PySide6.QtGui import QFont
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
@@ -25,6 +26,9 @@ def main() -> int:
     app.setApplicationName("Doom")
     app.setDesktopFileName("doom")
     app.setQuitOnLastWindowClosed(False)
+    app_font = QFont("Noto Sans", 10)
+    app_font.setStyleHint(QFont.StyleHint.SansSerif)
+    app.setFont(app_font)
 
     # Single-instance check: if already running, ask it to show & open chat.
     probe = QLocalSocket()

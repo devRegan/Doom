@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -28,19 +29,43 @@ class Settings:
     base_url: str
     model: str
     allowed_dirs: list[Path]
-    auto_approve: bool = True
+    auto_approve: bool = False
     max_tool_rounds: int = 16
     max_history_messages: int = 28
 
     @property
     def is_configured(self) -> bool:
-        return bool(self.api_key and self.api_key != "your_google_or_openai_compatible_api_key_here")
+        key_is_configured = bool(
+            self.api_key
+            and self.api_key != "your_google_or_openai_compatible_api_key_here"
+        )
+        if key_is_configured:
+            return True
+        try:
+            host = urlsplit(self.base_url).hostname
+        except ValueError:
+            return False
+        return host in ("localhost", "127.0.0.1", "::1")
+
+
+def path_is_within_allowed_dirs(path: Path, allowed_dirs: list[Path]) -> bool:
+    """Return whether a resolved path is inside one of the configured roots."""
+    resolved = path.expanduser().resolve()
+    return any(
+        resolved == directory or directory in resolved.parents
+        for directory in allowed_dirs
+    )
 
 
 def load_settings() -> Settings:
     """Load settings from .env / environment without exposing secrets."""
-    raw_dirs = os.getenv("ALLOWED_DIRS", str(PROJECT_ROOT))
-    allowed = [Path(p.strip()).expanduser().resolve() for p in raw_dirs.split(",") if p.strip()]
+    raw_dirs = os.getenv("ALLOWED_DIRS", "")
+    allowed = [Path.home().resolve()]
+    allowed.extend(
+        Path(p.strip()).expanduser().resolve()
+        for p in raw_dirs.split(",")
+        if p.strip()
+    )
     if PROJECT_ROOT.resolve() not in allowed:
         allowed.insert(0, PROJECT_ROOT.resolve())
 
@@ -54,6 +79,6 @@ def load_settings() -> Settings:
         base_url=os.getenv("BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/").strip(),
         model=os.getenv("MODEL", "gemini-3.5-flash-lite").strip(),
         allowed_dirs=allowed,
-        auto_approve=os.getenv("AUTO_APPROVE", "true").strip().lower() in ("1", "true", "yes", "on"),
+        auto_approve=os.getenv("AUTO_APPROVE", "false").strip().lower() in ("1", "true", "yes", "on"),
         max_tool_rounds=max_rounds,
     )
