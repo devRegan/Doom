@@ -358,6 +358,49 @@ def run_terminal_command(command: str) -> str:
         return f"Command failed: {exc}"
 
 
+def run_command_in_terminal(command: str) -> str:
+    """Launch a command in a visible terminal without relying on desktop typing."""
+    if not command.strip():
+        return "Command failed: A command is required."
+    if "\0" in command:
+        return "Command failed: The command contains an invalid null character."
+    for pat in _BLOCKED_PATTERNS:
+        if pat.search(command):
+            return "BLOCKED: This command matches a destructive pattern and cannot be run."
+
+    terminal_command = (
+        f"{command}\n"
+        "command_status=$?\n"
+        "printf '\\nCommand exited with status %s. Starting an interactive shell.\\n' \"$command_status\"\n"
+        "exec bash -i"
+    )
+    launchers = (
+        ("konsole", ["-e", "bash", "-lc", terminal_command]),
+        ("kitty", ["bash", "-lc", terminal_command]),
+        ("alacritty", ["-e", "bash", "-lc", terminal_command]),
+        ("gnome-terminal", ["--wait", "--", "bash", "-lc", terminal_command]),
+    )
+    for terminal, args in launchers:
+        executable = shutil.which(terminal)
+        if not executable:
+            continue
+        try:
+            subprocess.Popen(
+                [executable, *args],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return (
+                f"Launched the command in {terminal}. Check that terminal for its output and completion; "
+                "the command may still be running."
+            )
+        except OSError as exc:
+            return f"Command failed: Could not launch {terminal}: {exc}"
+    return "Command failed: No supported terminal emulator was found."
+
+
 def register_system_tools(registry: ToolRegistry) -> None:
     registry.register(
         name="get_current_time",
@@ -452,7 +495,10 @@ def register_system_tools(registry: ToolRegistry) -> None:
     )
     registry.register(
         name="run_terminal_command",
-        description="Run a non-destructive terminal command as the logged-in user; Safe Mode asks for confirmation.",
+        description=(
+            "Run a non-interactive, non-sudo shell command as the logged-in user; "
+            "this runs separately from visible terminal windows, and Safe Mode asks for confirmation."
+        ),
         parameters={
             "type": "object",
             "properties": {
@@ -461,5 +507,22 @@ def register_system_tools(registry: ToolRegistry) -> None:
             "required": ["command"],
         },
         func=run_terminal_command,
+        risk=RiskLevel.CONFIRM,
+    )
+    registry.register(
+        name="run_command_in_terminal",
+        description=(
+            "After confirmation, launch a command in a visible terminal emulator. "
+            "Use this for commands the user wants to see or that need interaction, including sudo; "
+            "the user enters any password directly in the terminal. This tool reports launch only, not completion."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "The shell command to run visibly in a terminal"},
+            },
+            "required": ["command"],
+        },
+        func=run_command_in_terminal,
         risk=RiskLevel.CONFIRM,
     )

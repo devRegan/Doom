@@ -88,6 +88,7 @@ from src.tools.system_tools import (
     get_system_info,
     get_system_status,
     open_system_settings,
+    run_command_in_terminal,
     run_terminal_command,
     search_system_settings,
     set_gsettings_setting,
@@ -115,6 +116,7 @@ class DoomTests(unittest.TestCase):
             "open_system_settings",
             "set_gsettings_setting",
             "run_terminal_command",
+            "run_command_in_terminal",
             "search_installed_apps",
             "open_app",
             "close_app",
@@ -171,6 +173,7 @@ class DoomTests(unittest.TestCase):
         self.assertEqual(reg.get("get_current_time").risk, RiskLevel.SAFE)
         self.assertEqual(reg.get("get_permission_status").risk, RiskLevel.SAFE)
         self.assertEqual(reg.get("run_terminal_command").risk, RiskLevel.CONFIRM)
+        self.assertEqual(reg.get("run_command_in_terminal").risk, RiskLevel.CONFIRM)
         self.assertEqual(reg.get("compose_message").risk, RiskLevel.CONFIRM)
         self.assertEqual(reg.get("set_gsettings_setting").risk, RiskLevel.CONFIRM)
         self.assertEqual(reg.get("run_workflow").risk, RiskLevel.CONFIRM)
@@ -204,9 +207,32 @@ class DoomTests(unittest.TestCase):
     def test_destructive_terminal_commands_blocked(self) -> None:
         self.assertIn("BLOCKED", run_terminal_command("rm -rf /"))
         self.assertIn("sudo", run_terminal_command("sudo pacman -Syu").lower())
+        self.assertIn("BLOCKED", run_command_in_terminal("reboot"))
         self.assertIn("BLOCKED", run_terminal_command("ydotool click 0x40"))
         self.assertIn("BLOCKED", run_terminal_command("ydotool mousedown 0x40"))
         self.assertIn("BLOCKED", run_terminal_command("python3 -c 'import pyautogui; pyautogui.mouseDown()'"))
+
+    def test_run_command_in_terminal_launches_command_directly(self) -> None:
+        from unittest.mock import patch
+
+        command = "sudo pacman -Syu"
+        with (
+            patch(
+                "src.tools.system_tools.shutil.which",
+                side_effect=lambda name: "/usr/bin/konsole" if name == "konsole" else None,
+            ),
+            patch("src.tools.system_tools.subprocess.Popen") as popen,
+        ):
+            result = run_command_in_terminal(command)
+
+        self.assertIn("Launched the command in konsole", result)
+        self.assertIn("may still be running", result)
+        args = popen.call_args.args[0]
+        self.assertEqual(args[:4], ["/usr/bin/konsole", "-e", "bash", "-lc"])
+        self.assertIn(command, args[4])
+        self.assertIn("exec bash -i", args[4])
+        self.assertNotIn("--hold", args)
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
     def test_system_info_and_time(self) -> None:
         self.assertTrue(get_current_time())
@@ -333,6 +359,9 @@ class DoomTests(unittest.TestCase):
         self.assertIn("You are Doom,", prompt)
         self.assertNotIn("Byte", prompt)
         self.assertIn("modifiers: ['ctrl']", prompt)
+        self.assertIn("Never use `type_text` or `press_shortcut` to enter or execute shell commands", prompt)
+        self.assertIn("only an `Exit code 0` result confirms success", prompt)
+        self.assertIn("Use `run_command_in_terminal`", prompt)
 
     def test_load_settings_includes_project_root(self) -> None:
         settings = load_settings()
@@ -433,6 +462,8 @@ class DoomTests(unittest.TestCase):
         self.assertLessEqual(settings.max_tool_rounds, 16)
         self.assertTrue(worker._is_failed_result("Exit code 1:\nerror"))
         self.assertFalse(worker._is_failed_result("Exit code 0:\nok"))
+        self.assertTrue(worker._is_failed_result("This command requires sudo. Please run it yourself."))
+        self.assertTrue(worker._is_failed_result("Failed to type text: input backend failed"))
 
         def broken_tool() -> str:
             raise RuntimeError("boom")
