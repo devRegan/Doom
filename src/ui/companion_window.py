@@ -32,7 +32,7 @@ from src.ai.database import (
     db_set_pref,
 )
 from src.ai.tools_registry import ToolRegistry
-from src.characters import CHARACTERS, DOOM_ROBOT_ID, get_character
+from src.characters import DOOM_ROBOT_ID, get_character
 from src.config import Settings
 from src.tools.desktop_tools import init_clipboard_bridge
 from src.tools.system_tools import send_notification
@@ -120,13 +120,18 @@ class CompanionWindow(QWidget):
         self._safe_mode = db_get_pref("safe_mode", "0" if settings.auto_approve else "1") == "1"
         self._walk_dir = 1
         self._chat_open = False
-        self._chat_width = max(240, min(680, int(db_get_pref("chat_width", "316") or 316)))
+        self._chat_width = max(240, min(680, int(db_get_pref("chat_width", "420") or 420)))
+        self._chat_theme = db_get_pref("chat_theme", "light")
+        if self._chat_theme not in ("light", "dark"):
+            self._chat_theme = "light"
         saved_h = db_get_pref("reply_height", "")
-        self._user_reply_height: int | None = int(saved_h) if saved_h.isdigit() else None
+        self._user_reply_height: int | None = (
+            max(250, min(460, int(saved_h))) if saved_h.isdigit() else None
+        )
         self._resize_edge: str | None = None
         self._resize_start_pos = QPoint()
         self._resize_start_w = self._chat_width
-        self._resize_start_h = 28
+        self._resize_start_h = 250
         self._resize_start_geo = self.geometry()
         self._fade_anim: QPropertyAnimation | None = None
 
@@ -211,143 +216,63 @@ class CompanionWindow(QWidget):
         self.chat_panel.setFixedWidth(self._chat_width)
         self.chat_panel.setMouseTracking(True)
         self.chat_panel.installEventFilter(self)
-        self.chat_panel.setStyleSheet(
-            """
-            QFrame#chatPanel {
-                background-color: qlineargradient(
-                    x1:0, y1:0, x2:0, y2:1,
-                    stop:0 rgba(19, 30, 52, 244),
-                    stop:1 rgba(11, 18, 34, 244)
-                );
-                border: 1px solid #334155;
-                border-radius: 16px;
-            }
-            QFrame#resizePill {
-                background-color: #334155;
-                border: none;
-                border-radius: 2px;
-            }
-            QLabel {
-                border: none;
-                color: #94A3B8;
-                font-family: "Noto Sans";
-                font-size: 11px;
-                font-weight: 600;
-            }
-            QTextBrowser {
-                background-color: transparent;
-                border: none;
-                color: #E2E8F0;
-                font-family: "Noto Sans";
-                font-size: 13px;
-                selection-background-color: #2563EB;
-            }
-            QScrollBar:vertical {
-                background: transparent;
-                width: 6px;
-                margin: 2px 0px 2px 2px;
-            }
-            QScrollBar::handle:vertical {
-                background: #475569;
-                border-radius: 3px;
-                min-height: 24px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background: #38BDF8;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0px;
-            }
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-                background: transparent;
-            }
-            QLineEdit {
-                background-color: rgba(30, 41, 59, 220);
-                color: #F8FAFC;
-                border: 1px solid #334155;
-                border-radius: 9px;
-                padding: 6px 10px;
-                font-family: "Noto Sans";
-                font-size: 12px;
-            }
-            QLineEdit:focus {
-                border: 1px solid #38BDF8;
-                background-color: #1E293B;
-            }
-            QPushButton {
-                background-color: qlineargradient(
-                    x1:0, y1:0, x2:0, y2:1,
-                    stop:0 #3B82F6,
-                    stop:1 #2563EB
-                );
-                color: white;
-                border: none;
-                border-radius: 9px;
-                padding: 6px 13px;
-                font-family: "Noto Sans";
-                font-size: 12px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: #1D4ED8;
-            }
-            QPushButton:pressed {
-                background-color: #1E40AF;
-            }
-            QPushButton#stopBtn {
-                background-color: #DC2626;
-            }
-            QPushButton#stopBtn:hover {
-                background-color: #B91C1C;
-            }
-            """
-        )
         self.chat_panel.setObjectName("chatPanel")
 
         panel_layout = QVBoxLayout(self.chat_panel)
-        panel_layout.setContentsMargins(11, 6, 11, 10)
-        panel_layout.setSpacing(6)
+        panel_layout.setContentsMargins(2, 2, 2, 2)
+        panel_layout.setSpacing(0)
 
-        resize_pill = QFrame()
-        resize_pill.setObjectName("resizePill")
-        resize_pill.setFixedSize(36, 4)
-        panel_layout.addWidget(resize_pill, alignment=Qt.AlignmentFlag.AlignCenter)
+        reply_frame = QFrame(self.chat_panel)
+        reply_frame.setObjectName("replyFrame")
+        reply_layout = QHBoxLayout(reply_frame)
+        reply_layout.setContentsMargins(0, 0, 0, 0)
+        reply_layout.setSpacing(0)
+        self.reply_accent = QFrame(reply_frame)
+        self.reply_accent.setObjectName("replyAccent")
+        self.reply_accent.setFixedWidth(8)
+        reply_layout.addWidget(self.reply_accent)
 
         self.reply_view = QTextBrowser()
         self.reply_view.setOpenExternalLinks(True)
         self.reply_view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.reply_view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.reply_view.document().setDefaultStyleSheet(
-            "a { color: #38BDF8; } "
-            "code { background-color: #1E293B; color: #93C5FD; padding: 1px 4px; } "
-            "pre { background-color: #0B1120; padding: 6px; border-radius: 6px; }"
-        )
         self.reply_view.setPlainText("Hi! Click me or type a prompt below.")
-        self.reply_view.setFixedHeight(28)
-        panel_layout.addWidget(self.reply_view)
+        self.reply_view.setFixedHeight(250)
+        reply_layout.addWidget(self.reply_view)
+        panel_layout.addWidget(reply_frame, stretch=1)
 
+        composer = QFrame(self.chat_panel)
+        composer.setObjectName("composer")
         input_row = QHBoxLayout()
-        input_row.setSpacing(6)
+        input_row.setContentsMargins(0, 0, 0, 0)
+        input_row.setSpacing(0)
         self.prompt_input = QLineEdit()
+        self.prompt_input.setFixedHeight(52)
         self.prompt_input.setPlaceholderText("Ask Doom anything…  Ctrl+Super+L")
         self.prompt_input.returnPressed.connect(self._send_prompt)
         self.prompt_input.textEdited.connect(self._on_prompt_edited)
 
-        self.send_btn = QPushButton("Go")
+        self.send_btn = QPushButton("GO")
+        self.send_btn.setObjectName("sendBtn")
+        self.send_btn.setFixedSize(92, 52)
         self.send_btn.clicked.connect(self._send_prompt)
 
-        self.stop_btn = QPushButton("Stop")
+        self.stop_btn = QPushButton("STOP")
         self.stop_btn.setObjectName("stopBtn")
+        self.stop_btn.setFixedSize(92, 52)
         self.stop_btn.clicked.connect(self._stop_worker)
         self.stop_btn.hide()
 
         input_row.addWidget(self.prompt_input)
         input_row.addWidget(self.send_btn)
         input_row.addWidget(self.stop_btn)
-        panel_layout.addLayout(input_row)
+        composer.setLayout(input_row)
+        composer.setFixedHeight(54)
+        panel_layout.addWidget(composer)
 
         self.chat_panel.hide()
         root.addWidget(self.chat_panel, alignment=Qt.AlignmentFlag.AlignCenter)
+        self._apply_chat_theme()
 
         # Character widget
         self.character = CharacterWidget(self)
@@ -488,12 +413,12 @@ class CompanionWindow(QWidget):
     def _fit_reply_height(self) -> None:
         """Resize the reply box to fit its text cleanly, respecting manual mouse resizing."""
         doc = self.reply_view.document()
-        width = max(210, self._chat_width - 26)
+        width = max(160, self._chat_width - 64)
         doc.setTextWidth(width)
         if self._user_reply_height is not None:
             h = self._user_reply_height
         else:
-            h = max(26, min(200, int(doc.size().height()) + 6))
+            h = max(250, min(460, int(doc.size().height()) + 52))
         self.reply_view.setFixedHeight(h)
         old_bottom = self.y() + self.height()
         self.adjustSize()
@@ -538,7 +463,7 @@ class CompanionWindow(QWidget):
             new_h = self._resize_start_h - dy
 
         new_w = max(240, min(680, new_w))
-        new_h = max(28, min(460, new_h))
+        new_h = max(250, min(460, new_h))
         if new_w == self._chat_width and new_h == self._user_reply_height:
             return
 
@@ -609,6 +534,123 @@ class CompanionWindow(QWidget):
             self.adjustSize()
             nx, ny = self._clamp_to_screen(self.x(), old_bottom - self.height())
             self.move(nx, ny)
+
+    def _apply_chat_theme(self) -> None:
+        themes = {
+            "light": {
+                "panel": "#F4F1EA",
+                "border": "#171717",
+                "accent": "#FF351F",
+                "text": "#171717",
+                "input": "#FFFFFF",
+                "button_text": "#FFFFFF",
+                "scroll": "#A8A49B",
+                "selection": "#FF351F",
+                "code_bg": "#E7E3DA",
+                "code_text": "#24211C",
+                "pre_bg": "#E7E3DA",
+            },
+            "dark": {
+                "panel": "#111111",
+                "border": "#F4F1EA",
+                "accent": "#FFE000",
+                "text": "#F4F1EA",
+                "input": "#1B1B1B",
+                "button_text": "#111111",
+                "scroll": "#595959",
+                "selection": "#FFE000",
+                "code_bg": "#252525",
+                "code_text": "#FFE66B",
+                "pre_bg": "#202020",
+            },
+        }
+        colors = themes[self._chat_theme]
+        self.chat_panel.setStyleSheet(
+            f"""
+            QFrame#chatPanel {{
+                background-color: {colors["panel"]};
+                border: 2px solid {colors["border"]};
+                border-radius: 0px;
+            }}
+            QFrame#replyFrame, QFrame#replyAccent {{
+                border: none;
+            }}
+            QFrame#replyAccent {{
+                background-color: {colors["accent"]};
+            }}
+            QFrame#composer {{
+                background-color: {colors["input"]};
+                border: none;
+                border-top: 2px solid {colors["border"]};
+            }}
+            QTextBrowser {{
+                background-color: transparent;
+                border: none;
+                color: {colors["text"]};
+                padding: 18px 20px;
+                font-family: "Noto Sans";
+                font-size: 14px;
+                font-weight: 600;
+                selection-background-color: {colors["selection"]};
+            }}
+            QScrollBar:vertical {{
+                background: transparent;
+                width: 6px;
+                margin: 2px 0px 2px 2px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {colors["scroll"]};
+                border-radius: 0px;
+                min-height: 24px;
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background: {colors["accent"]};
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0px;
+            }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+                background: transparent;
+            }}
+            QLineEdit {{
+                background-color: {colors["input"]};
+                color: {colors["text"]};
+                border: none;
+                padding: 0px 16px;
+                font-family: "Noto Sans";
+                font-size: 12px;
+            }}
+            QLineEdit:focus {{
+                background-color: {colors["input"]};
+            }}
+            QPushButton#sendBtn, QPushButton#stopBtn {{
+                background-color: {colors["accent"]};
+                color: {colors["button_text"]};
+                border: none;
+                border-left: 2px solid {colors["border"]};
+                border-radius: 0px;
+                font-family: "Noto Sans";
+                font-size: 12px;
+                font-weight: 700;
+            }}
+            QPushButton#sendBtn:hover, QPushButton#stopBtn:hover {{
+                background-color: {colors["accent"]};
+            }}
+            """
+        )
+        self.reply_view.document().setDefaultStyleSheet(
+            f"a {{ color: {colors['accent']}; }} "
+            f"code {{ background-color: {colors['code_bg']}; "
+            f"color: {colors['code_text']}; padding: 1px 4px; }} "
+            f"pre {{ background-color: {colors['pre_bg']}; padding: 6px; }}"
+        )
+
+    def _set_chat_theme(self, theme: str) -> None:
+        if theme not in ("light", "dark") or theme == self._chat_theme:
+            return
+        self._chat_theme = theme
+        self._apply_chat_theme()
+        db_set_pref("chat_theme", theme)
 
     def _close_chat_if_open(self) -> None:
         if self._chat_open:
@@ -702,6 +744,8 @@ class CompanionWindow(QWidget):
 
     def _open_settings_dialog(self) -> None:
         dialog = SettingsDialog(self.settings, self)
+        dialog.screen_summary_button.setEnabled(self.worker is None)
+        dialog.ideas_button.setEnabled(self.worker is None)
         if dialog.exec() != SettingsDialog.DialogCode.Accepted:
             return
         self.settings = replace(
@@ -712,8 +756,31 @@ class CompanionWindow(QWidget):
         os.environ["DOOM_INPUT_BACKEND"] = db_get_pref("input_backend", "auto")
         self._reduce_motion = db_get_pref("reduce_motion", "0") == "1"
         self.character.set_reduced_motion(self._reduce_motion)
-        if self._reduce_motion:
-            self.set_walk_enabled(False)
+        selected_theme = db_get_pref("chat_theme", self._chat_theme) or self._chat_theme
+        self._set_chat_theme(selected_theme)
+        selected_character = db_get_pref("character_id", self.character_id) or self.character_id
+        if selected_character != self.character_id:
+            self._select_character(selected_character)
+        walking_enabled = db_get_pref("walk_enabled", "1") == "1"
+        self.set_walk_enabled(walking_enabled and not self._reduce_motion)
+
+        action = dialog.pending_action
+        if action == "open_chat":
+            self.open_chat_and_show()
+        elif action == "screen_summary":
+            self._run_quick_prompt(
+                "Give me a concise overview of what is currently on my screen."
+            )
+        elif action == "ideas":
+            self._run_quick_prompt(
+                "Give me one useful, practical suggestion for what you can help me with."
+            )
+        elif action == "memory":
+            self._open_memory_dialog()
+        elif action == "clear_chat":
+            self._clear_chat()
+        elif action == "hide":
+            self.toggle_visibility()
 
     def _clear_chat(self) -> None:
         self.history.clear()
@@ -809,48 +876,14 @@ class CompanionWindow(QWidget):
     def _build_context_menu(self) -> QMenu:
         menu = QMenu(self)
         menu.setStyleSheet(_MENU_STYLE)
-        chat_act = menu.addAction("Hide Chat" if self._chat_open else "Ask / Chat")
-        chat_act.triggered.connect(lambda: self._toggle_chat())
+        safe_act = menu.addAction("Safe Mode")
+        safe_act.setCheckable(True)
+        safe_act.setChecked(self._safe_mode)
+        safe_act.triggered.connect(self.set_safe_mode)
 
-        clear_act = menu.addAction("Clear Chat")
-        clear_act.triggered.connect(self._clear_chat)
-
-        character_menu = menu.addMenu("Character")
-        for profile in CHARACTERS:
-            character_action = character_menu.addAction(profile.name)
-            character_action.setCheckable(True)
-            character_action.setChecked(profile.id == self.character_id)
-            character_action.triggered.connect(
-                lambda checked=False, selected_id=profile.id: self._select_character(selected_id)
-            )
-
-        menu.addSeparator()
-        screen_act = menu.addAction("Screen summary")
-        screen_act.setEnabled(self.worker is None)
-        screen_act.triggered.connect(
-            lambda: self._run_quick_prompt("Give me a concise overview of what is currently on my screen.")
-        )
-        ideas_act = menu.addAction("Ideas")
-        ideas_act.setEnabled(self.worker is None)
-        ideas_act.triggered.connect(
-            lambda: self._run_quick_prompt("Give me one useful, practical suggestion for what you can help me with.")
-        )
-        mem_act = menu.addAction("Memory & Notes...")
-        mem_act.triggered.connect(self._open_memory_dialog)
         settings_act = menu.addAction("Settings...")
         settings_act.triggered.connect(self._open_settings_dialog)
 
-        menu.addSeparator()
-        walk_act = menu.addAction("Disable Walking" if self._walk_enabled else "Enable Walking")
-        walk_act.triggered.connect(lambda: self.set_walk_enabled(not self._walk_enabled))
-
-        safe_act = menu.addAction("Disable Safe Mode" if self._safe_mode else "Enable Safe Mode")
-        safe_act.triggered.connect(lambda: self.set_safe_mode(not self._safe_mode))
-
-        hide_act = menu.addAction("Hide to Tray")
-        hide_act.triggered.connect(self.toggle_visibility)
-
-        menu.addSeparator()
         quit_act = menu.addAction("Quit Doom")
         quit_act.triggered.connect(self._quit_app)
         return menu

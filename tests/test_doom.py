@@ -408,14 +408,32 @@ class DoomTests(unittest.TestCase):
             patch("src.ui.settings_dialog.db_set_pref") as save_pref,
         ):
             dialog = SettingsDialog(settings)
+            self.assertEqual(
+                [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
+                ["Companion", "Appearance", "AI + Input"],
+            )
             self.assertEqual(dialog.model_field.text(), "test-model")
+            self.assertEqual(dialog.theme_combo.currentData(), "light")
+            self.assertEqual(dialog.character_combo.currentData(), "doom_robot")
             dialog.model_field.setText("local-model")
             dialog.base_url_field.setText("http://localhost:11434/v1")
+            dialog.theme_combo.setCurrentIndex(1)
+            dialog.walk_enabled.setChecked(False)
             dialog._save()
             self.assertEqual(dialog.result(), SettingsDialog.DialogCode.Accepted)
         saved_values = [call.args[1] for call in save_pref.call_args_list]
+        saved_preferences = {
+            call.args[0]: call.args[1] for call in save_pref.call_args_list
+        }
         self.assertNotIn("not-displayable-secret", saved_values)
         self.assertEqual(saved_values[:2], ["local-model", "http://localhost:11434/v1"])
+        self.assertEqual(saved_preferences["chat_theme"], "dark")
+        self.assertEqual(saved_preferences["walk_enabled"], "0")
+
+        action_dialog = SettingsDialog(settings)
+        action_dialog.open_chat_button.click()
+        self.assertEqual(action_dialog.pending_action, "open_chat")
+        self.assertEqual(action_dialog.result(), SettingsDialog.DialogCode.Accepted)
 
     def test_load_settings_adds_extra_allowed_roots(self) -> None:
         from unittest.mock import patch
@@ -1093,7 +1111,7 @@ class DoomTests(unittest.TestCase):
         settings = Settings(api_key="test", base_url="http://localhost", model="test", allowed_dirs=[PROJECT_ROOT])
         with (
             patch("src.ui.companion_window.db_get_pref", return_value=""),
-            patch("src.ui.companion_window.db_set_pref"),
+            patch("src.ui.companion_window.db_set_pref") as set_pref,
             patch("src.ui.companion_window.db_load_recent_chat", return_value=[]),
             patch("src.ui.companion_window.db_clear_chat"),
             patch("src.ui.companion_window.db_pop_due_reminders", return_value=[]),
@@ -1111,16 +1129,20 @@ class DoomTests(unittest.TestCase):
                 self.assertFalse(win.findChildren(QPushButton, "quickAction"))
                 menu = win._build_context_menu()
                 menu_items = [action.text() for action in menu.actions()]
-                self.assertIn("Screen summary", menu_items)
-                self.assertIn("Ideas", menu_items)
-                self.assertIn("Memory & Notes...", menu_items)
-                self.assertIn("Settings...", menu_items)
-                character_menu = next(
-                    action.menu() for action in menu.actions() if action.text() == "Character"
-                )
-                self.assertEqual(character_menu.actions()[0].text(), "Doom Robot")
-                self.assertEqual(len(character_menu.actions()), 11)
+                self.assertEqual(menu_items, ["Safe Mode", "Settings...", "Quit Doom"])
+                safe_action = menu.actions()[0]
+                self.assertTrue(safe_action.isCheckable())
+                safe_action.trigger()
+                self.assertTrue(win._safe_mode)
                 menu.close()
+
+                win._set_chat_theme("dark")
+                self.assertIn("#ffe000", win.chat_panel.styleSheet().lower())
+                set_pref.assert_any_call("chat_theme", "dark")
+                win._set_chat_theme("light")
+                self.assertIn("#ff351f", win.chat_panel.styleSheet().lower())
+                set_pref.assert_any_call("chat_theme", "light")
+
                 with patch.object(win, "_show_temporary_bubble"):
                     win._select_character("owl_scholar")
                 self.assertEqual(win.character_id, "owl_scholar")
@@ -1138,7 +1160,7 @@ class DoomTests(unittest.TestCase):
                 self.assertGreaterEqual(cy, 0)
                 win._toggle_chat(True)
                 self.assertTrue(win._chat_open)
-                self.assertLess(win.reply_view.height(), 60)
+                self.assertGreaterEqual(win.reply_view.height(), 250)
 
                 win._on_stream_started()
                 win._on_partial_reply("Streaming response...")

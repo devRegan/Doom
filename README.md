@@ -44,8 +44,10 @@ The following previews show the other available characters:
 - A frameless, transparent, always-on-top companion with animated idle, waving, walking, thinking, talking, curious, happy, error, and sleep states.
 - Ten illustrated companions in addition to Doom Robot. Each has its own expressions, movement, greeting, and response style.
 - Chat with streamed responses, saved local conversation history, and a stop button for in-progress requests.
+- Swiss Grid light and Swiss Noir yellow dark chat themes, switchable in Settings.
 - Ask Doom to inspect the screen or active window, summarize what it sees, or suggest ideas.
-- Right-click and system-tray controls for chat, memory, settings, walking, Safe Mode, visibility, and quitting.
+- The companion's right-click menu keeps Safe Mode, Settings, and Quit; chat, appearance, character, and quick actions live in Settings.
+- The system-tray menu provides visibility, chat, memory, walking, and Safe Mode controls.
 - `Ctrl+Super+L` opens chat and focuses the prompt; `Esc` closes the chat panel.
 - Optional reduced motion, selectable mouse-input backend, and adjustable AI model and API URL in Settings.
 
