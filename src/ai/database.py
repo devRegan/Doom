@@ -9,12 +9,27 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Generator
 
-from src.config import PROJECT_ROOT
+from src.config import APP_DATA_DIR, PROJECT_ROOT
 
-DATA_DIR = PROJECT_ROOT / "data"
-DATA_DIR.mkdir(parents=True, exist_ok=True)
+DATA_DIR = APP_DATA_DIR
 DB_PATH = DATA_DIR / "doom.db"
-LEGACY_MEMORY_FILE = DATA_DIR / "memory.json"
+LEGACY_DATA_DIR = PROJECT_ROOT / "data"
+LEGACY_MEMORY_FILE = LEGACY_DATA_DIR / "memory.json"
+
+if not DB_PATH.exists() and (LEGACY_DATA_DIR / "doom.db").is_file():
+    legacy_db = LEGACY_DATA_DIR / "doom.db"
+    source = sqlite3.connect(f"{legacy_db.as_uri()}?mode=ro", uri=True)
+    destination = sqlite3.connect(str(DB_PATH))
+    try:
+        source.backup(destination)
+    except Exception:
+        destination.close()
+        source.close()
+        DB_PATH.unlink(missing_ok=True)
+        raise
+    else:
+        destination.close()
+        source.close()
 
 
 def _utc_now() -> str:

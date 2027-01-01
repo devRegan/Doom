@@ -1,0 +1,26 @@
+pkgname=doom-companion-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Floating AI desktop companion"
+arch=('x86_64')
+url="https://github.com/devRegan/Doom"
+depends=('fuse2')
+provides=('doom-companion')
+conflicts=('doom-companion')
+source=(
+  "Doom-${pkgver}-x86_64.AppImage::https://github.com/devRegan/Doom/releases/download/v${pkgver}/Doom-${pkgver}-x86_64.AppImage"
+  "doom.desktop::https://raw.githubusercontent.com/devRegan/Doom/v${pkgver}/packaging/linux/doom.desktop"
+  "doom.svg::https://raw.githubusercontent.com/devRegan/Doom/v${pkgver}/assets/doom.svg"
+)
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+  install -Dm755 "${srcdir}/Doom-${pkgver}-x86_64.AppImage" \
+    "${pkgdir}/opt/doom/Doom.AppImage"
+  install -Dm644 "${srcdir}/doom.desktop" \
+    "${pkgdir}/usr/share/applications/doom.desktop"
+  install -Dm644 "${srcdir}/doom.svg" \
+    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/doom.svg"
+  install -d "${pkgdir}/usr/bin"
+  ln -s /opt/doom/Doom.AppImage "${pkgdir}/usr/bin/doom"
+}

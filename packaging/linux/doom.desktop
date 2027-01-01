@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Doom
+Comment=Floating AI desktop companion
+Exec=doom
+Icon=doom
+Terminal=false
+Categories=Utility;Assistant;

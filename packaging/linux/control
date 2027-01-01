@@ -1,0 +1,9 @@
+Package: doom-companion
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: Doom contributors
+Description: Floating AI desktop companion
+ Doom provides a local-first desktop companion with configurable AI providers.
+Depends: libxcb-cursor0, libxkbcommon-x11-0, libxkbcommon0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxcb-xinerama0, libx11-6, libx11-xcb1, libgl1, libegl1, libdbus-1-3

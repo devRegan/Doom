@@ -6,6 +6,7 @@ import os
 import random
 
 from dataclasses import replace
+from urllib.parse import urlsplit
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut, QTextCursor
@@ -21,8 +22,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
 from src.ai.client import AIWorker
+from src.credentials import CredentialStoreError, get_api_key
 from src.ai.database import (
     db_append_chat,
     db_clear_chat,
@@ -73,6 +74,25 @@ QMenu::separator {
 """
 
 
+def _provider_for_url(base_url: str) -> str:
+    try:
+        host = (urlsplit(base_url).hostname or "").lower()
+    except ValueError:
+        return "custom"
+    if "googleapis.com" in host:
+        return "gemini"
+    if host == "api.groq.com":
+        return "groq"
+    return "custom"
+
+
+def _load_provider_api_key(provider: str, env_api_key: str) -> tuple[str, str]:
+    try:
+        return get_api_key(provider) or env_api_key, ""
+    except CredentialStoreError as exc:
+        return env_api_key, str(exc)
+
+
 def _make_tray_icon() -> QIcon:
     """Create a crisp programmatic icon for the system tray."""
     pm = QPixmap(64, 64)
@@ -97,10 +117,19 @@ class CompanionWindow(QWidget):
 
     def __init__(self, settings: Settings, registry: ToolRegistry) -> None:
         super().__init__()
+        self._env_api_key = settings.api_key
+        saved_base_url = db_get_pref("base_url", settings.base_url) or settings.base_url
+        provider = db_get_pref("api_provider", "") or _provider_for_url(saved_base_url)
+        if provider not in ("gemini", "groq", "custom"):
+            provider = "custom"
+        saved_api_key, credential_error = _load_provider_api_key(provider, settings.api_key)
         self.settings = replace(
             settings,
+            api_key=saved_api_key or settings.api_key,
+            credential_error=credential_error,
+            environment_api_key=settings.api_key,
             model=db_get_pref("model", settings.model) or settings.model,
-            base_url=db_get_pref("base_url", settings.base_url) or settings.base_url,
+            base_url=saved_base_url,
         )
         self.registry = registry
         self.history: list[dict] = self._load_clean_history()
@@ -750,9 +779,13 @@ class CompanionWindow(QWidget):
             return
         self.settings = replace(
             self.settings,
+            api_key=self._saved_api_key(),
+            credential_error=self._credential_error(),
             model=db_get_pref("model", self.settings.model) or self.settings.model,
             base_url=db_get_pref("base_url", self.settings.base_url) or self.settings.base_url,
+            auto_approve=db_get_pref("safe_mode", "1") != "1",
         )
+        self._safe_mode = not self.settings.auto_approve
         os.environ["DOOM_INPUT_BACKEND"] = db_get_pref("input_backend", "auto")
         self._reduce_motion = db_get_pref("reduce_motion", "0") == "1"
         self.character.set_reduced_motion(self._reduce_motion)
@@ -781,6 +814,14 @@ class CompanionWindow(QWidget):
             self._clear_chat()
         elif action == "hide":
             self.toggle_visibility()
+
+    def _saved_api_key(self) -> str:
+        provider = db_get_pref("api_provider", "") or _provider_for_url(self.settings.base_url)
+        return _load_provider_api_key(provider, self._env_api_key)[0]
+
+    def _credential_error(self) -> str:
+        provider = db_get_pref("api_provider", "") or _provider_for_url(self.settings.base_url)
+        return _load_provider_api_key(provider, self._env_api_key)[1]
 
     def _clear_chat(self) -> None:
         self.history.clear()

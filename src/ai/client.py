@@ -414,7 +414,14 @@ class AIWorker(QThread):
     def run(self) -> None:
         if not self.settings.is_configured:
             self.state_changed.emit("error")
-            self.error_occurred.emit("API_KEY is missing or not configured in .env.")
+            if self.settings.credential_error:
+                self.error_occurred.emit(
+                    f"{self.settings.credential_error} Open Settings to enter or save an API key."
+                )
+            else:
+                self.error_occurred.emit(
+                    "No API key is configured. Add one in Settings or set API_KEY in .env."
+                )
             return
 
         self.state_changed.emit("thinking")

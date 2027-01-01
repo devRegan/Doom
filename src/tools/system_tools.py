@@ -7,12 +7,17 @@ import getpass
 import os
 import platform
 import re
-import resource
 import shutil
 import signal
 import subprocess
 from pathlib import Path
 
+try:
+    import resource
+except ImportError:
+    resource = None
+
+from src.ai.database import DB_PATH
 from src.ai.tools_registry import RiskLevel, ToolRegistry
 from src.config import LOGS_DIR, load_settings
 
@@ -28,9 +33,6 @@ _BLOCKED_PATTERNS = [
     re.compile(r"\bydotool\s+(mousedown|click\s+0x40|mousemove)\b"),
     re.compile(r"\bpyautogui\.(mouseDown|click|moveTo)\b"),
 ]
-_DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "doom.db"
-
-
 def get_current_time() -> str:
     """Return the current local date and time."""
     now = datetime.datetime.now().astimezone()
@@ -108,9 +110,14 @@ def get_resource_usage() -> str:
     except (OSError, ValueError, IndexError):
         current_rss = "unavailable"
 
-    peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    peak_rss = (
+        resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+        if resource is not None
+        else None
+    )
+    peak_rss_text = f"{peak_rss:.1f} MiB" if peak_rss is not None else "unavailable"
     persistent_sizes = {"SQLite data": 0, "action logs": 0}
-    for path in (_DATABASE_PATH, Path(f"{_DATABASE_PATH}-wal"), Path(f"{_DATABASE_PATH}-shm")):
+    for path in (DB_PATH, Path(f"{DB_PATH}-wal"), Path(f"{DB_PATH}-shm")):
         try:
             persistent_sizes["SQLite data"] += path.stat().st_size
         except FileNotFoundError:
@@ -123,7 +130,7 @@ def get_resource_usage() -> str:
                 continue
     return (
         f"Doom process RSS: {current_rss}\n"
-        f"Peak process RSS: {peak_rss:.1f} MiB\n"
+        f"Peak process RSS: {peak_rss_text}\n"
         f"SQLite data (database + WAL): {persistent_sizes['SQLite data'] / (1024 * 1024):.2f} MiB\n"
         f"Action logs: {persistent_sizes['action logs'] / (1024 * 1024):.2f} MiB\n"
         "RSS measures this process only; it does not include GPU memory or system file cache."
@@ -134,8 +141,14 @@ def get_permission_status() -> str:
     """Explain Doom's current user-level file and desktop-input access."""
     settings = load_settings()
     user = getpass.getuser()
-    euid = os.geteuid()
     allowed_roots = "\n".join(f"- {directory}" for directory in settings.allowed_dirs)
+    if os.name == "nt":
+        return (
+            f"Running as: {user}\n"
+            f"File access roots:\n{allowed_roots}\n"
+            "Desktop input and Linux system-settings tools are not available in the Windows build."
+        )
+    euid = os.geteuid()
     ydotool_installed = shutil.which("ydotool") is not None
     ydotoold_installed = shutil.which("ydotoold") is not None
     uinput_writable = os.access("/dev/uinput", os.W_OK)

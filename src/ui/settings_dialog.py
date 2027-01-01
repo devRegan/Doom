@@ -26,6 +26,12 @@ from PySide6.QtWidgets import (
 from src.ai.database import db_get_pref, db_set_pref
 from src.characters import CHARACTERS, DOOM_ROBOT_ID
 from src.config import Settings
+from src.credentials import (
+    CredentialStoreError,
+    delete_api_key,
+    get_api_key,
+    save_api_key,
+)
 
 
 class SettingsDialog(QDialog):
@@ -35,8 +41,8 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Doom Settings")
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
-        self.setMinimumSize(640, 570)
-        self.resize(680, 610)
+        self.setMinimumSize(640, 650)
+        self.resize(700, 700)
         self.pending_action: str | None = None
         self.setStyleSheet(
             """
@@ -286,24 +292,41 @@ class SettingsDialog(QDialog):
         form.setHorizontalSpacing(12)
         form.setVerticalSpacing(20)
 
-        self.model_field = QLineEdit(
-            db_get_pref("model", settings.model) or settings.model
+        saved_base_url = db_get_pref("base_url", settings.base_url) or settings.base_url
+        try:
+            host = (urlsplit(saved_base_url).hostname or "").lower()
+        except ValueError:
+            host = ""
+        inferred_provider = (
+            "gemini" if "googleapis.com" in host else "groq" if host == "api.groq.com" else "custom"
         )
-        self.base_url_field = QLineEdit(
-            db_get_pref("base_url", settings.base_url) or settings.base_url
-        )
+        self.provider_combo = QComboBox()
+        self.provider_combo.addItem("Google Gemini", "gemini")
+        self.provider_combo.addItem("Groq", "groq")
+        self.provider_combo.addItem("OpenAI-compatible / Local", "custom")
+        selected_provider = db_get_pref("api_provider", inferred_provider) or inferred_provider
+        provider_index = self.provider_combo.findData(selected_provider)
+        if provider_index < 0:
+            provider_index = self.provider_combo.findData("custom")
+        self.provider_combo.setCurrentIndex(provider_index)
+        form.addRow("Provider", self.provider_combo)
+
+        self.model_field = QLineEdit(db_get_pref("model", settings.model) or settings.model)
+        self.base_url_field = QLineEdit(saved_base_url)
         form.addRow("Model", self.model_field)
         form.addRow("API URL", self.base_url_field)
 
-        if settings.api_key and settings.api_key != "your_google_or_openai_compatible_api_key_here":
-            key_label = "Configured in .env"
-        elif settings.is_configured:
-            key_label = "Local endpoint; API key not required"
-        else:
-            key_label = "Missing from .env"
-        key_status = QLabel(key_label)
-        key_status.setToolTip("The API key is never displayed or stored by this dialog.")
-        form.addRow("API key", key_status)
+        self.api_key_field = QLineEdit()
+        self.api_key_field.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key_field.setPlaceholderText("Enter a key, or leave blank to keep the saved key")
+        form.addRow("API key", self.api_key_field)
+        self.key_status = QLabel()
+        self.key_status.setWordWrap(True)
+        form.addRow("Key status", self.key_status)
+        self.remove_api_key = QCheckBox("Remove the saved key when saving")
+        form.addRow("", self.remove_api_key)
+        self.provider_combo.currentIndexChanged.connect(self._provider_changed)
+        self._refresh_key_status(settings)
 
         self.input_backend = QComboBox()
         for label, value in (
@@ -317,14 +340,69 @@ class SettingsDialog(QDialog):
         form.addRow("Mouse input", self.input_backend)
         layout.addWidget(connection_group)
 
+        permission_group = QGroupBox("Permissions")
+        permission_layout = QVBoxLayout(permission_group)
+        self.safe_mode = QCheckBox(
+            "Ask before risky actions (recommended)"
+        )
+        self.safe_mode.setChecked(
+            db_get_pref("safe_mode", "0" if settings.auto_approve else "1") == "1"
+        )
+        permission_layout.addWidget(self.safe_mode)
+        permission_help = QLabel(
+            "Turn this off only if you want Doom to automatically approve tools marked "
+            "as requiring confirmation."
+        )
+        permission_help.setObjectName("helpText")
+        permission_help.setWordWrap(True)
+        permission_layout.addWidget(permission_help)
+        layout.addWidget(permission_group)
+
         note = QLabel(
-            "API keys stay in the local .env file. Connection and input changes apply when you save."
+            "Keys are stored in your operating system's credential store. Leave the key blank "
+            "to keep it. Connection and input changes apply when you save."
         )
         note.setObjectName("helpText")
         note.setWordWrap(True)
         layout.addWidget(note)
         layout.addStretch(1)
         self.tabs.addTab(page, "AI + Input")
+
+    def _provider_changed(self) -> None:
+        provider = str(self.provider_combo.currentData())
+        if provider == "gemini":
+            self.base_url_field.setText(
+                "https://generativelanguage.googleapis.com/v1beta/openai/"
+            )
+            self.model_field.setText("gemini-3.5-flash-lite")
+        elif provider == "groq":
+            self.base_url_field.setText("https://api.groq.com/openai/v1")
+            self.model_field.setText("llama-3.3-70b-versatile")
+        self._refresh_key_status(self._settings)
+
+    def _refresh_key_status(self, settings: Settings) -> None:
+        self._settings = settings
+        provider = str(self.provider_combo.currentData())
+        environment_key = (
+            settings.environment_api_key
+            if settings.environment_api_key is not None
+            else settings.api_key
+        )
+        try:
+            saved_key = get_api_key(provider)
+        except CredentialStoreError as exc:
+            self.key_status.setText("Secure credential storage unavailable.")
+            self.key_status.setToolTip(str(exc))
+            return
+        if saved_key:
+            self.key_status.setText("Key saved in the system credential store.")
+        elif environment_key and environment_key != "your_google_or_openai_compatible_api_key_here":
+            self.key_status.setText("Using the API key from .env.")
+        elif self.base_url_field.text().startswith(("http://localhost", "http://127.0.0.1")):
+            self.key_status.setText("Local endpoint; API key may not be required.")
+        else:
+            self.key_status.setText("No API key saved.")
+        self.key_status.setToolTip("")
 
     def _request_action(self, action: str) -> None:
         self._save()
@@ -334,21 +412,44 @@ class SettingsDialog(QDialog):
     def _save(self) -> None:
         model = self.model_field.text().strip()
         base_url = self.base_url_field.text().strip()
-        parsed = urlsplit(base_url)
+        try:
+            parsed = urlsplit(base_url)
+        except ValueError:
+            parsed = None
         if not model:
             self.error_label.setText("The model name cannot be empty.")
             self.tabs.setCurrentIndex(2)
             self.model_field.setFocus()
             return
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        if parsed is None or parsed.scheme not in ("http", "https") or not parsed.netloc:
             self.error_label.setText("Enter a valid http:// or https:// API URL.")
             self.tabs.setCurrentIndex(2)
             self.base_url_field.setFocus()
             return
 
+        provider = str(self.provider_combo.currentData())
+        entered_key = self.api_key_field.text()
+        try:
+            if self.remove_api_key.isChecked():
+                if entered_key.strip():
+                    self.error_label.setText(
+                        "Enter a new key or choose to remove the saved key, not both."
+                    )
+                    self.api_key_field.setFocus()
+                    return
+                delete_api_key(provider)
+            elif entered_key.strip():
+                save_api_key(provider, entered_key)
+        except (CredentialStoreError, ValueError) as exc:
+            self.error_label.setText(str(exc))
+            self.api_key_field.setFocus()
+            return
+
         db_set_pref("model", model)
         db_set_pref("base_url", base_url)
+        db_set_pref("api_provider", provider)
         db_set_pref("input_backend", str(self.input_backend.currentData()))
+        db_set_pref("safe_mode", "1" if self.safe_mode.isChecked() else "0")
         db_set_pref("reduce_motion", "1" if self.reduce_motion.isChecked() else "0")
         db_set_pref("chat_theme", str(self.theme_combo.currentData()))
         db_set_pref("character_id", str(self.character_combo.currentData()))

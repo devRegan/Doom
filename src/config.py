@@ -3,15 +3,41 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-ASSETS_DIR = PROJECT_ROOT / "assets"
-LOGS_DIR = PROJECT_ROOT / "logs"
-LOGS_DIR.mkdir(parents=True, exist_ok=True)
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    ASSETS_DIR = Path(sys._MEIPASS) / "assets"
+else:
+    ASSETS_DIR = PROJECT_ROOT / "assets"
+
+
+def _user_data_dir() -> Path:
+    if sys.platform == "win32":
+        return Path(os.getenv("APPDATA", Path.home() / "AppData" / "Roaming")) / "Doom"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Doom"
+    xdg_data_home = Path(os.getenv("XDG_DATA_HOME", "")).expanduser()
+    base_dir = (
+        xdg_data_home
+        if xdg_data_home.is_absolute()
+        else Path.home() / ".local" / "share"
+    )
+    return base_dir / "doom"
+
+
+APP_DATA_DIR = _user_data_dir()
+APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+if os.name == "posix":
+    APP_DATA_DIR.chmod(0o700)
+LOGS_DIR = APP_DATA_DIR / "logs"
+LOGS_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+if os.name == "posix":
+    LOGS_DIR.chmod(0o700)
 
 # Files that Doom must never modify or delete.
 PROTECTED_FILES = {
@@ -32,6 +58,8 @@ class Settings:
     auto_approve: bool = False
     max_tool_rounds: int = 16
     max_history_messages: int = 28
+    credential_error: str = ""
+    environment_api_key: str | None = None
 
     @property
     def is_configured(self) -> bool:
@@ -66,7 +94,7 @@ def load_settings() -> Settings:
         for p in raw_dirs.split(",")
         if p.strip()
     )
-    if PROJECT_ROOT.resolve() not in allowed:
+    if not getattr(sys, "frozen", False) and PROJECT_ROOT.resolve() not in allowed:
         allowed.insert(0, PROJECT_ROOT.resolve())
 
     try:
@@ -74,11 +102,13 @@ def load_settings() -> Settings:
     except ValueError:
         max_rounds = 16
 
+    api_key = os.getenv("API_KEY", "").strip()
     return Settings(
-        api_key=os.getenv("API_KEY", "").strip(),
+        api_key=api_key,
         base_url=os.getenv("BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/").strip(),
         model=os.getenv("MODEL", "gemini-3.5-flash-lite").strip(),
         allowed_dirs=allowed,
         auto_approve=os.getenv("AUTO_APPROVE", "false").strip().lower() in ("1", "true", "yes", "on"),
         max_tool_rounds=max_rounds,
+        environment_api_key=api_key,
     )

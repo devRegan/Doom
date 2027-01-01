@@ -1,0 +1,102 @@
+name: Build and publish releases
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-cursor0 libxkbcommon-x11-0 libxcb-xinerama0 libfuse2
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Run tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests -v
+      - name: Build Doom executable
+        run: pyinstaller --clean --noconfirm doom.spec
+      - name: Build Debian package and AppImage
+        run: |
+          VERSION="$(git describe --tags --abbrev=0 | sed 's/^v//')"
+          mkdir -p dist/deb/DEBIAN dist/deb/opt/doom dist/deb/usr/bin
+          mkdir -p dist/deb/usr/share/applications dist/deb/usr/share/icons/hicolor/scalable/apps
+          sed "s/@VERSION@/${VERSION}/" packaging/linux/control > dist/deb/DEBIAN/control
+          install -m 755 dist/Doom dist/deb/opt/doom/Doom
+          install -m 755 packaging/linux/doom-launcher dist/deb/usr/bin/doom
+          install -m 644 packaging/linux/doom.desktop dist/deb/usr/share/applications/doom.desktop
+          install -m 644 assets/doom.svg dist/deb/usr/share/icons/hicolor/scalable/apps/doom.svg
+          dpkg-deb --root-owner-group --build dist/deb "dist/doom-companion_${VERSION}_amd64.deb"
+
+          mkdir -p dist/AppDir/usr/bin dist/AppDir/usr/share/applications
+          mkdir -p dist/AppDir/usr/share/icons/hicolor/scalable/apps
+          install -m 755 dist/Doom dist/AppDir/usr/bin/Doom
+          install -m 755 packaging/linux/AppRun dist/AppDir/AppRun
+          install -m 644 packaging/linux/doom-appimage.desktop dist/AppDir/usr/share/applications/doom.desktop
+          install -m 644 assets/doom.svg dist/AppDir/usr/share/icons/hicolor/scalable/apps/doom.svg
+          ln -s usr/share/applications/doom.desktop dist/AppDir/doom.desktop
+          ln -s usr/share/icons/hicolor/scalable/apps/doom.svg dist/AppDir/doom.svg
+          curl -L --fail -o dist/appimagetool.AppImage \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x dist/appimagetool.AppImage
+          ARCH=x86_64 ./dist/appimagetool.AppImage --appimage-extract-and-run \
+            dist/AppDir "dist/Doom-${VERSION}-x86_64.AppImage"
+      - name: Prepare release files
+        run: |
+          mkdir -p release-assets
+          cp dist/*.deb dist/*.AppImage release-assets/
+          cd release-assets
+          sha256sum *.deb *.AppImage > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: release-assets/*
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Build Doom executable
+        run: pyinstaller --clean --noconfirm doom.spec
+      - name: Prepare release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          Copy-Item dist/Doom.exe release-assets/Doom-windows-x64.exe
+          $hash = (Get-FileHash release-assets/Doom-windows-x64.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Doom-windows-x64.exe" | Set-Content release-assets/SHA256SUMS-windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: release-assets/*
+
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*

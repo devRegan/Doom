@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
 
 from src.ai.client import (
     AIWorker,
@@ -422,10 +422,13 @@ class DoomTests(unittest.TestCase):
             self.assertEqual(dialog.model_field.text(), "test-model")
             self.assertEqual(dialog.theme_combo.currentData(), "light")
             self.assertEqual(dialog.character_combo.currentData(), "doom_robot")
+            self.assertEqual(dialog.api_key_field.echoMode(), QLineEdit.EchoMode.Password)
+            self.assertEqual(dialog.provider_combo.currentData(), "custom")
             dialog.model_field.setText("local-model")
             dialog.base_url_field.setText("http://localhost:11434/v1")
             dialog.theme_combo.setCurrentIndex(1)
             dialog.walk_enabled.setChecked(False)
+            dialog.safe_mode.setChecked(False)
             dialog._save()
             self.assertEqual(dialog.result(), SettingsDialog.DialogCode.Accepted)
         saved_values = [call.args[1] for call in save_pref.call_args_list]
@@ -436,11 +439,63 @@ class DoomTests(unittest.TestCase):
         self.assertEqual(saved_values[:2], ["local-model", "http://localhost:11434/v1"])
         self.assertEqual(saved_preferences["chat_theme"], "dark")
         self.assertEqual(saved_preferences["walk_enabled"], "0")
+        self.assertEqual(saved_preferences["safe_mode"], "0")
 
         action_dialog = SettingsDialog(settings)
         action_dialog.open_chat_button.click()
         self.assertEqual(action_dialog.pending_action, "open_chat")
         self.assertEqual(action_dialog.result(), SettingsDialog.DialogCode.Accepted)
+
+    def test_provider_profiles_select_gemini_and_groq_endpoints(self) -> None:
+        from unittest.mock import patch
+
+        settings = Settings(
+            api_key="",
+            base_url="https://example.com/v1",
+            model="custom-model",
+            allowed_dirs=[],
+        )
+        with patch(
+            "src.ui.settings_dialog.db_get_pref",
+            side_effect=lambda *args: args[-1] if len(args) > 1 else "",
+        ):
+            dialog = SettingsDialog(settings)
+            dialog.provider_combo.setCurrentIndex(dialog.provider_combo.findData("gemini"))
+            self.assertIn("googleapis.com", dialog.base_url_field.text())
+            self.assertEqual(dialog.model_field.text(), "gemini-3.5-flash-lite")
+            dialog.provider_combo.setCurrentIndex(dialog.provider_combo.findData("groq"))
+            self.assertEqual(dialog.base_url_field.text(), "https://api.groq.com/openai/v1")
+            self.assertEqual(dialog.model_field.text(), "llama-3.3-70b-versatile")
+
+    def test_provider_key_lookup_does_not_reuse_another_providers_saved_key(self) -> None:
+        from unittest.mock import patch
+
+        from src.ui.companion_window import _load_provider_api_key
+
+        def saved_key(provider: str) -> str:
+            return {"groq": "groq-only-secret"}.get(provider, "")
+
+        with patch("src.ui.companion_window.get_api_key", side_effect=saved_key):
+            self.assertEqual(_load_provider_api_key("gemini", ""), ("", ""))
+            self.assertEqual(
+                _load_provider_api_key("groq", "environment-secret"),
+                ("groq-only-secret", ""),
+            )
+
+    def test_credentials_use_provider_scoped_system_keyring(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        from src.credentials import delete_api_key, get_api_key, save_api_key
+
+        keyring = MagicMock()
+        keyring.get_keyring.return_value.priority = 5
+        keyring.get_password.return_value = "saved-secret"
+        with patch("src.credentials._get_keyring", return_value=keyring):
+            save_api_key("groq", " saved-secret ")
+            self.assertEqual(get_api_key("groq"), "saved-secret")
+            delete_api_key("groq")
+        keyring.set_password.assert_called_once_with("Doom", "groq", "saved-secret")
+        keyring.delete_password.assert_called_once_with("Doom", "groq")
 
     def test_load_settings_adds_extra_allowed_roots(self) -> None:
         from unittest.mock import patch
